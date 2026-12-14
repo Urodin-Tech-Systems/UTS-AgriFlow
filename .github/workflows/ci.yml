@@ -1,0 +1,85 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: agriflow_test
+          POSTGRES_USER: agriflow
+          POSTGRES_PASSWORD: agriflow-test-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U agriflow -d agriflow_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: agriflow_test
+      POSTGRES_USER: agriflow
+      POSTGRES_PASSWORD: agriflow-test-password
+      REDIS_URL: redis://localhost:6379/0
+      DJANGO_SECRET_KEY: ci-test-secret
+      CELERY_TASK_ALWAYS_EAGER: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: apps/backend/requirements.txt
+      - name: Install backend dependencies
+        working-directory: apps/backend
+        run: pip install -r requirements-dev.txt
+      - name: Lint (ruff)
+        working-directory: apps/backend
+        run: ruff check .
+      - name: Django system check
+        working-directory: apps/backend
+        run: python manage.py check
+      - name: Migration check (no missing migrations)
+        working-directory: apps/backend
+        run: python manage.py makemigrations --check --dry-run
+      - name: Tests (PostgreSQL)
+        working-directory: apps/backend
+        run: pytest -q
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/frontend/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Test
+        run: npm run test
+      - name: Build
+        run: npm run build
+  compose-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate docker compose configuration
+        run: docker compose config -q

@@ -9,25 +9,23 @@
 | Area | Status | Notes |
 |---|---|---|
 | Product strategy and architecture | Approved baseline | AGF-ARCH-001 v1.1 |
-| Local repository scaffold | In progress | Initial directories and governance files |
-| GitHub organisation repository | Pending | Create under Urodin-Tech-Systems |
-| Reproducible development environment | Not started | Pin after compatibility review |
-| CI/CD foundation | Not started | Add validation workflow |
-| Domain model and ERD | Planned | Required before major business modules |
+| Local repository scaffold | Implemented | Phase 0 foundation on branch `feat/phase0-foundation` |
+| GitHub organisation repository | Tested and verified | Urodin-Tech-Systems/UTS-AgriFlow PUBLIC/main; gh scopes repo/workflow/read:org |
+| Architecture analysis & ADRs | Implemented | ARCHITECTURE-ANALYSIS.md; docs/adr/0001-0010; UNRESOLVED-QUESTIONS Q1-Q14 |
+| Reproducible development environment | Implemented (local) | Django/Next skeletons verified; Docker Desktop CLI incomplete locally, compose validated in CI |
+| CI/CD foundation | Implemented (configured) | .github/workflows/ci.yml backend+frontend+compose-config; verify via PR checks |
+| Domain model and ERD | Implemented (design) | docs/database/DOMAIN-MODEL.md + ERD.md (design for Phase 1+, not yet coded) |
 | Market and customer validation | Planned | Required commercial validation gate |
-| Application features | Not started | No business feature implementation claimed |
+| Application features | Not started | Only Phase 0 health endpoint + landing shell; no business modules claimed |
 
 ## Immediate Phase 0 work
 
-1. Establish local and remote repository.
-2. Preserve AGF-ARCH-001 in version control.
-3. Complete repository governance and development instructions.
-4. Produce domain model and initial ERD.
-5. Record initial ADRs for approved architectural choices and implementation details requiring confirmation.
-6. Validate development environment and dependency compatibility.
-7. Establish CI and security baseline.
-8. Define initial UI design system.
-9. Complete market/customer discovery and pilot validation.
+1. Merge Phase 0 foundation PR after CI is green.
+2. Approve Q1 auth, Q2 RLS mechanics, Q3 API versioning (ADR-0004/0005/0006).
+3. Repair/complete Docker Desktop locally; verify `docker compose up`.
+4. Market/customer discovery and pilot validation (commercial gate, section 27).
+5. Initial UI design system (not started).
+6. Phase 1: identity/organisations/RBAC/tenant context/RLS/audit + isolation tests.
 
 ## Rules for status updates
 

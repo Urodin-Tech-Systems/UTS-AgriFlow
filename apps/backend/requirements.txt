@@ -1,0 +1,10 @@
+# Runtime dependencies — exact-pinned after local install verification
+# (Python 3.13, 2026-12-14). Transitive pins: see commit history / pip freeze.
+Django==5.2.20
+djangorestframework==3.16.1
+psycopg[binary]==3.3.10
+celery==5.5.3
+redis==6.4.0
+drf-spectacular==0.29.0
+django-cors-headers==4.9.0
+gunicorn==23.0.0
