@@ -50,9 +50,15 @@ See [AGENTS.md](AGENTS.md), [project status](PROJECT_STATUS.md), and [implementa
 
 ## Getting started
 
-The scaffold is being established before dependencies and runtime commands are pinned. Setup instructions will be added after the first reproducible backend, frontend, and PostgreSQL development environment is approved.
+Phase 0 foundation is implemented on branch `feat/phase0-foundation`: minimal Django API skeleton (health + OpenAPI), minimal Next.js shell, Docker Compose (PostgreSQL/Redis, app services under the `app` profile), and GitHub Actions CI. No business modules are implemented yet.
 
-Do not create a production `.env` from guesses. Use `.env.example` as the documented placeholder contract when it is introduced.
+```bash
+cp .env.example .env        # placeholders only — synthetic data only
+docker compose up -d db redis
+cd apps/backend && python -m venv .venv && pip install -r requirements-dev.txt && python manage.py migrate && python manage.py runserver
+cd apps/frontend && npm ci && npm run dev
+```
+Full steps: [docs/development/LOCAL-SETUP.md](docs/development/LOCAL-SETUP.md). Environment audit: [docs/development/ENVIRONMENT-AUDIT-2026-12-14.md](docs/development/ENVIRONMENT-AUDIT-2026-12-14.md).
 
 ## Product governance
 
