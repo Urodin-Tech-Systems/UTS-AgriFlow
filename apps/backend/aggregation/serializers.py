@@ -68,4 +68,5 @@ class CollectionCreateSerializer(serializers.Serializer):
     )
     notes = serializers.CharField(required=False, allow_blank=True, default="")
 
-    validate_quantity = _positive_quantity
+    def validate_quantity(self, value):
+        return _positive_quantity(value)
