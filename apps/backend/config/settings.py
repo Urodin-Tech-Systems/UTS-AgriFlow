@@ -32,6 +32,8 @@ INSTALLED_APPS = [
     "organizations",
     "commodities",
     "suppliers",
+    "procurement",
+    "aggregation",
 ]
 
 MIDDLEWARE = [
