@@ -6,21 +6,28 @@ catalogue seed survives between tests.
 """
 
 import os
+import threading
 import uuid
+from decimal import Decimal
 
 import pytest
-from django.db import DatabaseError, connection, transaction
+from django.contrib.auth import get_user_model
+from django.db import DatabaseError, connection, connections, transaction
+from django.db.models import Sum
+from rest_framework.exceptions import ValidationError
 
 from aggregation.models import AggregationBatch, CollectionRecord
-from commodities.models import Commodity, MeasurementUnit
+from commodities.models import Commodity, CommodityCategory, MeasurementUnit
 from core.tenancy import tenant_context, user_context
 from organizations import services
 from procurement.models import (
     DeliveryRecord,
     ProcurementRequirement,
     RequirementLine,
+    RequirementStatus,
     SourcingRecord,
 )
+from procurement.services import create_delivery
 from suppliers.models import Producer
 
 RUN_RLS = os.environ.get("RUN_RLS_TESTS") == "1"
@@ -142,3 +149,109 @@ def test_phase3_tables_force_rls(two_orgs):
     assert len(rows) == 6
     for relname, enabled, forced in rows:
         assert enabled and forced, f"{relname}: ENABLE+FORCE RLS required"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_deliveries_cannot_overfulfil(two_orgs):
+    """Finding 2: two connections racing for the same remaining quantity.
+
+    Each worker uses its own database connection/transaction (closed at
+    thread exit). The requirement-row lock in create_delivery must
+    serialise them: exactly one 60-unit delivery against a 100-unit line
+    succeeds, the other raises a validation error. Kept last in this
+    file because transaction=True teardown flushes seeded catalogue rows.
+
+    Test-environment note: the Phase 2 transaction tests run before this
+    test and their teardown flush removes the migrated catalogue seed,
+    and the runtime role cannot reseed global catalogue data (SELECT-only
+    RLS policy, by design). In the pytest test database the runtime role
+    owns the catalogue tables (it creates the test DB; see the Phase 2
+    migration comment), so this setup alone re-enables RLS after inserting
+    the two minimal reference rows it needs. Tenant tables and policies
+    are untouched; production runtime roles are not table owners and
+    cannot perform this DDL.
+    """
+    ctx = two_orgs
+    catalogue_tables = [
+        "commodities_commoditycategory",
+        "commodities_commodity",
+        "commodities_measurementunit",
+    ]
+    with connection.cursor() as cursor:
+        for table in catalogue_tables:
+            cursor.execute(f"ALTER TABLE {table} DISABLE ROW LEVEL SECURITY")
+    try:
+        category, _created = CommodityCategory.objects.get_or_create(
+            slug="cereals", defaults={"name": "Cereals", "sort_order": 1}
+        )
+        maize, _created = Commodity.objects.get_or_create(
+            code="MAIZE", defaults={"category": category, "name": "Maize"}
+        )
+        kg, _created = MeasurementUnit.objects.get_or_create(
+            code="kg",
+            defaults={"name": "Kilogram", "symbol": "kg", "dimension": "mass"},
+        )
+    finally:
+        with connection.cursor() as cursor:
+            for table in catalogue_tables:
+                cursor.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
+                cursor.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
+    with tenant_context(ctx["org_a"], ctx["user_a"].pk, ctx["user_a"].email):
+        req = ProcurementRequirement.objects.create(
+            organisation_id=ctx["org_a"],
+            reference="REQ-CONC-1",
+            title="Concurrent Requirement",
+            status=RequirementStatus.OPEN,
+        )
+        line = RequirementLine.objects.create(
+            organisation_id=ctx["org_a"],
+            requirement=req,
+            commodity=maize,
+            quantity_required=Decimal("100"),
+            unit=kg,
+        )
+        req_id, line_id, kg_id = req.pk, line.pk, kg.pk
+
+    barrier = threading.Barrier(2)
+    results = []
+
+    def worker():
+        outcome = None
+        try:
+            actor = get_user_model().objects.get(pk=ctx["user_a"].pk)
+            barrier.wait(timeout=10)
+            create_delivery(
+                actor,
+                ctx["org_a"],
+                req_id,
+                {
+                    "requirement_line_id": line_id,
+                    "quantity": Decimal("60"),
+                    "unit_id": kg_id,
+                    "delivery_date": "2026-12-20",
+                },
+            )
+            outcome = "ok"
+        except ValidationError:
+            outcome = "validation_error"
+        except Exception as exc:  # surfaced via assertion below
+            outcome = f"{type(exc).__name__}: {exc}"
+        finally:
+            results.append(outcome)
+            connections["default"].close()
+
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+    assert all(not thread.is_alive() for thread in threads)
+    assert sorted(results) == ["ok", "validation_error"], results
+
+    with tenant_context(ctx["org_a"], ctx["user_a"].pk, ctx["user_a"].email):
+        total = (
+            DeliveryRecord.objects.filter(
+                organisation_id=ctx["org_a"], requirement_line_id=line_id, outcome="received"
+            ).aggregate(total=Sum("quantity"))["total"]
+        )
+    assert total == Decimal("60")
