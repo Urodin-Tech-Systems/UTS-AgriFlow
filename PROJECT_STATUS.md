@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-12-15
 **Authoritative architecture:** AGF-ARCH-001 v1.1
-**Current phase:** Phase 1 — Platform Foundation (PR-A backend implemented & verified locally; PR-A merged PR #2 db74a96; PR-B implemented, integration in progress)
+**Current phase:** Phase 2 — Core Agricultural Domain Foundation (Phase 1 complete: PR-A PR #2 and PR-B PR #3 merged; Phase 2 implemented on `feat/phase2-domain-foundation`, PR open for review)
 
 ## Status summary
 
@@ -49,3 +49,18 @@ Use only: Planned, In progress, Implemented, Tested and verified, Blocked, or De
 | Business modules | Deferred | Out of scope for Phase 1 PR-A/PR-B |
 
 Detailed handoff: `docs/development/handoffs/PHASE1-PR-B-CONTINUITY-HANDOFF.md` (internal; not linked from README).
+
+## Phase 1 closeout and Phase 2 update (2026-12-15)
+
+| Area | Status | Notes |
+|---|---|---|
+| Phase 1 PR-B merge | Tested and verified | PR #3 merged (merge commit `9aab2a6`); CI green; `main` synced locally and remotely |
+| `main` branch protection | Implemented (configured) | PR required, 0 approvals, required checks `backend`/`frontend`/`compose-config`, enforce-admins, force-push/deletion blocked, no linear-history/code-owner rules; auto-delete head branches enabled |
+| Merged branch cleanup | Implemented (verified) | `feat/phase0-foundation`, `feat/phase1-identity-tenancy-backend`, `feat/phase1-frontend-foundation` deleted locally and remotely; only `main` remains remotely |
+| Phase 2 commodity catalogue | Tested and verified (local) | Global catalogue (categories, commodities, units/conversions, grades, quality attributes), migration-seeded, SELECT-only runtime role under FORCE RLS; ADR-0012 |
+| Phase 2 producers & production | Tested and verified (local) | Organisation-owned producers, commodity links, locations, production records; tenant RLS + permission checks; archived-not-deleted |
+| Phase 2 frontend | Implemented; unit-tested | `/app/catalogue`, `/app/producers`, `/app/producers/[id]`; browser click-through outstanding |
+| Procurement, warehousing, logistics, payments, marketplace transactions, offline sync, analytics | Deferred | Later phases |
+
+Phase 2 report: `docs/development/PHASE2-IMPLEMENTATION-REPORT.md`.
+Internal handoff: `docs/development/handoffs/PHASE2-CONTINUITY-HANDOFF.md`.

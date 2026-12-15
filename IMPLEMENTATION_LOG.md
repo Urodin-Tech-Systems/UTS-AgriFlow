@@ -114,3 +114,26 @@ This log records completed work and evidence. Do not record planned work as comp
 ### Known limitations carried forward
 - No Celery workers yet; production email provider, Redis-backed throttling cache, and same-origin reverse proxy for production deployment remain deployment tasks (documented in the PR-A report and PR-B handoff).
 - No business modules implemented; Phase 2 planning is the recommended next step after PR-B merges.
+
+## 2026-12-15 - Phase 1 closeout and Phase 2 domain foundation (branch `feat/phase2-domain-foundation`)
+
+### Phase 1 closeout
+- PR #3 (frontend foundation) reviewed against merged PR-A `main`: session/CSRF handling, organisation membership and RBAC enforcement, RLS, route protection, and the `record_audit(organisation_id=...)` fix verified in code; CI green (backend/frontend/compose-config). Merged with merge commit `9aab2a6`; local and remote `main` verified at that commit.
+- Lightweight `main` protection configured: pull request required, zero approvals, required checks `backend`/`frontend`/`compose-config`, administrators enforced, force pushes and deletions blocked, no linear-history/code-owner/conversation-resolution requirements; `delete_branch_on_merge` enabled.
+- Merged branches deleted and verified absent remotely: `feat/phase0-foundation`, `feat/phase1-identity-tenancy-backend`, `feat/phase1-frontend-foundation`.
+
+### Phase 2 scope (commodity traders/aggregators pilot)
+- Backend `commodities` app: global catalogue (categories, commodities, measurement units/conversions, grades, quality attributes + per-commodity links), migration-seeded; runtime role SELECT+REFERENCES only under ENABLE+FORCE RLS (FOR SELECT policy; REFERENCES enables FK lock checks).
+- Backend `suppliers` app: organisation-owned `Producer`, `ProducerCommodity`, `ProductionLocation`, `ProductionRecord` with tenant RLS, permission checks (`catalogue.view`, `producer.view/manage`, `production.view/manage` added; `organizations 0002` backfill), audit events, archive-not-delete semantics, `is_public_profile` default False.
+- Frontend: `/app/catalogue` (search/filter + reference panels), `/app/producers` (org selector, list, create), `/app/producers/[id]` (commodity links, locations, production records); typed services; loading/empty/error/success states.
+- ADR-0012 records catalogue/tenant ownership. No procurement, warehousing, logistics, payments, marketplace transactions, offline sync or analytics.
+
+### Validation (actually executed, local 2026-12-15)
+- Backend: Ruff pass; Django check 0 issues; `makemigrations --check` clean; OpenAPI generation 0 errors; migrations as `agriflow_owner` on PostgreSQL 16 (host port 5440) OK. SQLite pytest: 28 passed, 11 skipped. PostgreSQL pytest as `agriflow_app` with `RUN_RLS_TESTS=1`: **39 passed in 55.69s**, including cross-tenant, missing-context, catalogue read-only and ENABLE+FORCE RLS tests.
+- Frontend: ESLint pass; TypeScript pass; Vitest **28 passed**; production build pass (14 routes). `docker compose config -q` pass; PostgreSQL/Redis healthy, unrelated containers untouched.
+- Defect found and fixed during verification (`e691e92`): tenant FK lock checks against catalogue tables failed for the runtime role; resolved with a REFERENCES grant (no write privileges) plus an owner-aware migration guard for the pytest-owned test database.
+
+### Known limitations
+- Interactive browser click-through of Phase 2 pages not performed (no browser automation available on this machine); evidence is API tests, unit/service tests and the production build.
+- Catalogue is migration-seeded; no catalogue admin write API yet.
+- Phase 1 deployment leftovers remain (email provider, Redis throttling cache, production reverse proxy, Celery workers).
