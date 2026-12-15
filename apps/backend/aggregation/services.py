@@ -23,6 +23,7 @@ from commodities.models import Commodity, CommodityGrade, MeasurementUnit
 from core.audit import record_audit
 from core.tenancy import tenant_context
 from organizations.services import require_permission
+from procurement.models import DeliveryRecord
 from suppliers.models import Producer, ProducerCommodity, ProductionLocation
 
 VIEW = "aggregation.view"
@@ -211,6 +212,31 @@ def update_batch(user, organisation_id, batch_id, data):
                 raise ValidationError(
                     {"reference": ["This reference already exists in your organisation."]}
                 )
+        # Commodity/unit are integrity fields once records reference this
+        # batch: changing them would strand historical collection and
+        # delivery records with the old values. Reject actual changes
+        # (re-submitting the same value is a no-op); historical records
+        # are never silently rewritten.
+        changing = {}
+        if "commodity_id" in data and str(data["commodity_id"]) != str(batch.commodity_id):
+            changing["commodity_id"] = (
+                "Commodity cannot be changed once collections "
+                "or deliveries reference this batch."
+            )
+        if "unit_id" in data and str(data["unit_id"]) != str(batch.unit_id):
+            changing["unit_id"] = (
+                "Unit cannot be changed once collections "
+                "or deliveries reference this batch."
+            )
+        if changing and (
+            CollectionRecord.objects.filter(
+                organisation_id=organisation_id, batch=batch
+            ).exists()
+            or DeliveryRecord.objects.filter(
+                organisation_id=organisation_id, aggregation_batch=batch
+            ).exists()
+        ):
+            raise ValidationError(changing)
         if "commodity_id" in data:
             batch.commodity = _resolve_active_commodity(data.pop("commodity_id"))
         if "unit_id" in data:

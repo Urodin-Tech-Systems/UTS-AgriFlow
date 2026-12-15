@@ -175,6 +175,25 @@ def _get_requirement(org_id, requirement_id):
     return req
 
 
+def _lock_requirement(org_id, requirement_id):
+    """Fetch the requirement row FOR UPDATE (PostgreSQL row lock).
+
+    Serialises fulfilment-affecting writes for one requirement so
+    concurrent deliveries cannot both pass the over-fulfilment check
+    against the same remaining quantity. Callers must already be inside
+    ``tenant_context`` (a transaction). On SQLite the lock is a no-op.
+    Lock order is always: requirement row first, then child rows.
+    """
+    req = (
+        ProcurementRequirement.objects.select_for_update()
+        .filter(organisation_id=org_id, pk=requirement_id)
+        .first()
+    )
+    if req is None:
+        raise Http404("Procurement requirement not found in this organisation.")
+    return req
+
+
 def _get_line(org_id, requirement, line_id):
     line = RequirementLine.objects.filter(
         organisation_id=org_id, requirement=requirement, pk=line_id
@@ -226,7 +245,10 @@ def _recompute_requirement_status(user, org_id, req):
         new_status = RequirementStatus.FULFILLED
     elif any_delivered:
         new_status = RequirementStatus.PARTIALLY_FULFILLED
-    elif req.status == RequirementStatus.PARTIALLY_FULFILLED:
+    elif req.status in (
+        RequirementStatus.PARTIALLY_FULFILLED,
+        RequirementStatus.FULFILLED,
+    ):
         new_status = RequirementStatus.OPEN
     if new_status != req.status:
         old = req.status
@@ -347,7 +369,7 @@ def update_requirement(user, organisation_id, requirement_id, data):
 def transition_requirement(user, organisation_id, requirement_id, new_status):
     require_permission(user, organisation_id, MANAGE)
     with tenant_context(organisation_id, user.pk, user.email):
-        req = _get_requirement(organisation_id, requirement_id)
+        req = _lock_requirement(organisation_id, requirement_id)
         allowed = REQUIREMENT_TRANSITIONS.get(req.status, set())
         if new_status not in allowed:
             raise ValidationError(
@@ -372,7 +394,7 @@ def transition_requirement(user, organisation_id, requirement_id, new_status):
 def add_requirement_line(user, organisation_id, requirement_id, data):
     require_permission(user, organisation_id, MANAGE)
     with tenant_context(organisation_id, user.pk, user.email):
-        req = _get_requirement(organisation_id, requirement_id)
+        req = _lock_requirement(organisation_id, requirement_id)
         if req.status not in (RequirementStatus.DRAFT, RequirementStatus.OPEN):
             raise ValidationError(
                 {"detail": "Lines can only be added to draft or open requirements."}
@@ -588,7 +610,9 @@ def list_deliveries(user, organisation_id, requirement_id, line_id=None):
 def create_delivery(user, organisation_id, requirement_id, data):
     require_permission(user, organisation_id, MANAGE)
     with tenant_context(organisation_id, user.pk, user.email):
-        req = _get_requirement(organisation_id, requirement_id)
+        # Lock the parent requirement before reading fulfilment totals so
+        # concurrent deliveries are serialised (see _lock_requirement).
+        req = _lock_requirement(organisation_id, requirement_id)
         if req.status not in (RequirementStatus.OPEN, RequirementStatus.PARTIALLY_FULFILLED):
             raise ValidationError(
                 {"detail": "Deliveries can only be recorded against open requirements."}
@@ -627,16 +651,24 @@ def create_delivery(user, organisation_id, requirement_id, data):
 def update_delivery(user, organisation_id, delivery_id, data):
     require_permission(user, organisation_id, MANAGE)
     with tenant_context(organisation_id, user.pk, user.email):
+        # Establish the parent requirement from an unlocked lookup, lock it,
+        # then re-fetch the delivery under lock before validating/writing.
+        # Lock order matches create_delivery: requirement, then child rows.
+        requirement_id = (
+            DeliveryRecord.objects.filter(organisation_id=organisation_id, pk=delivery_id)
+            .values_list("requirement_line__requirement_id", flat=True)
+            .first()
+        )
+        if requirement_id is None:
+            raise Http404("Delivery record not found in this organisation.")
+        req = _lock_requirement(organisation_id, requirement_id)
         delivery = (
-            DeliveryRecord.objects.select_related(
-                "requirement_line", "requirement_line__requirement"
-            )
+            DeliveryRecord.objects.select_for_update()
             .filter(organisation_id=organisation_id, pk=delivery_id)
             .first()
         )
         if delivery is None:
             raise Http404("Delivery record not found in this organisation.")
-        req = delivery.requirement_line.requirement
         if req.status in (RequirementStatus.CANCELLED, RequirementStatus.EXPIRED):
             raise ValidationError(
                 {"detail": "Deliveries on closed requirements cannot be modified."}
