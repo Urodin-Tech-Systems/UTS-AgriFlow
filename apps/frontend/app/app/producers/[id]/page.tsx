@@ -81,14 +81,16 @@ function ProducerDetail() {
     })();
   }, [load]);
 
-  async function run(action: () => Promise<unknown>, success: string) {
+  async function run(action: () => Promise<unknown>, success: string): Promise<boolean> {
     setBusy(true); setError(null); setNotice(null);
     try {
       await action();
       setNotice(success);
       await load();
+      return true;
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "The change could not be saved.");
+      return false;
     } finally { setBusy(false); }
   }
 
@@ -100,12 +102,13 @@ function ProducerDetail() {
     );
   }
 
-  function onCreateLocation(e: FormEvent) {
+  async function onCreateLocation(e: FormEvent) {
     e.preventDefault();
-    void run(
+    const saved = await run(
       () => producerService.createLocation(orgId, producerId, { name: locationName.trim(), region: "", district: "", latitude: null, longitude: null, size_hectares: null, notes: "" }),
       "Production location added.",
-    ).then(() => setLocationName(""));
+    );
+    if (saved) setLocationName("");
   }
 
   function onCreateRecord(e: FormEvent) {
