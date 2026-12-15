@@ -98,3 +98,29 @@ production records — after Phase 2 PR review/merge. Reconcile
 - `apps/backend/tests/security/test_phase2_rls.py`
 - `apps/frontend/services/producers.ts`, `app/app/producers/`
 - `docs/development/PHASE2-IMPLEMENTATION-REPORT.md`
+
+## PR #4 review remediation (2026-12-15)
+
+- Base before remediation: `690c706` (PR #4 open, CI green at that head).
+- `e641ef4` fix(backend): catalogue reads now enforce `catalogue.view`
+  against the active organisation from the server-side session
+  (`commodities.services.require_catalogue_access(user, organisation_id)`
+  delegates to `organizations.services.require_permission`); all catalogue
+  endpoints updated in `commodities/views.py`. Missing/stale/suspended
+  context and roles without the permission are denied.
+- `d9796d5` fix(backend): `update_producer` clears `is_public_profile`
+  when the resulting status is `archived`; regression tests for findings
+  1-2 in `tests/integration/test_phase2_domain.py` (`_owner` now switches
+  the created organisation active; `_invite_and_accept` helper added).
+- `e852e50` fix(frontend): catalogue page and producers list select an
+  active organisation (`organisationService.switchTo`) before loading.
+- `b6c46ef` fix(frontend): producer detail `run()` returns success;
+  location name cleared only after a successful save.
+- Verification (actually executed): Ruff/checks/makemigrations pass;
+  SQLite pytest **31 passed, 11 skipped**; PostgreSQL pytest as
+  `agriflow_app` (`RUN_RLS_TESTS=1`, host port 5440) **42 passed in
+  65.71s**; frontend ESLint/TypeScript/Vitest **28 passed**/production
+  build pass; `docker compose config -q` pass.
+- Documentation commit follows these four commits on the same branch;
+  PR #4 remains open and unmerged pending independent re-review.
+  Phase 3 must not start until the remediation is re-reviewed.

@@ -165,4 +165,49 @@ all passed (two runs each: push and pull_request events) at head `c42ce43`.
 - `496fb87` feat(frontend): Phase 2 catalogue, producer and production screens
 - `e691e92` fix(backend): REFERENCES grant for catalogue FK checks under RLS
 - `c42ce43` docs: Phase 2 report, handoff and status updates
+- `690c706` docs: record Phase 2 PR reference and CI results
 - Pull request: https://github.com/Urodin-Tech-Systems/UTS-AgriFlow/pull/4 — open against `main`, left unmerged for review.
+
+## 7. Independent review remediation (2026-12-15)
+
+An independent review of PR #4 raised three findings; all three are
+remediated on `feat/phase2-domain-foundation` (PR #4 left open and unmerged):
+
+1. **Catalogue authorisation (`e641ef4`, `e852e50`).** Catalogue reads
+   previously required only any active membership. They now enforce the
+   `catalogue.view` permission against the caller's *active* organisation,
+   resolved server-side from the session value set by the verified
+   switch-organisation flow (`organizations.services.require_permission`:
+   active membership, active organisation status, permission check;
+   deny-by-default). No client-supplied organisation identifier is trusted.
+   Roles without `catalogue.view` (`finance_officer`, `logistics_officer`)
+   are now denied; authorisation follows the active organisation, not an
+   unrelated membership. The catalogue page and producer list page now
+   select an active organisation in the session before loading data.
+   Global catalogue ownership and SELECT-only runtime access are unchanged.
+2. **Producer archive consistency (`d9796d5`).** `update_producer` now clears
+   `is_public_profile` whenever the resulting status is `archived`, matching
+   the dedicated archive operation. Regression test covers
+   `PATCH {"status": "archived"}` on a previously public profile.
+3. **Location form failure handling (`b6c46ef`).** The shared `run()` helper
+   now reports success/failure, and the location name is cleared only after
+   a successful save; failed requests preserve the entered value and show
+   the existing error state.
+
+Regression tests added (3): catalogue permission enforcement for
+general member (allowed), finance officer and logistics officer (denied on
+all catalogue endpoints), organisation-less user (denied), multi-organisation
+active-context behaviour, and PATCH-archive public-profile clearing.
+
+Verification re-executed after remediation (local, 2026-12-15):
+
+- Ruff, Django system checks, migration consistency -- pass.
+- SQLite pytest -- **31 passed, 11 skipped** (RLS skipped by design).
+- PostgreSQL pytest as `agriflow_app` with `RUN_RLS_TESTS=1` --
+  **42 passed in 65.71s**, 0 skipped.
+- Frontend ESLint, TypeScript, Vitest (**28 passed**) and production
+  Next.js build -- pass.
+- `docker compose config -q` -- pass; PostgreSQL 16 (host port 5440) and
+  Redis 7 healthy; unrelated containers untouched.
+- GitHub Actions re-run on the pushed remediation head is reported on
+  PR #4; no CI result is claimed here before that run completes.

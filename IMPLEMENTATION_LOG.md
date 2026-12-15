@@ -137,3 +137,12 @@ This log records completed work and evidence. Do not record planned work as comp
 - Interactive browser click-through of Phase 2 pages not performed (no browser automation available on this machine); evidence is API tests, unit/service tests and the production build.
 - Catalogue is migration-seeded; no catalogue admin write API yet.
 - Phase 1 deployment leftovers remain (email provider, Redis throttling cache, production reverse proxy, Celery workers).
+
+## 2026-12-15 - PR #4 independent review remediation (branch `feat/phase2-domain-foundation`)
+
+- Finding 1 (RBAC): `commodities.services.require_catalogue_access` now takes the session active organisation and delegates to `organizations.services.require_permission(..., "catalogue.view")`; all catalogue endpoints pass `request.session["active_org_id"]`. Frontend catalogue/producers pages select an active organisation before loading. Commits `e641ef4`, `e852e50`.
+- Finding 2: `update_producer` clears `is_public_profile` when the resulting status is `archived`. Commit `d9796d5`.
+- Finding 3: producer detail `run()` returns a success flag; location name cleared only on success. Commit `b6c46ef`.
+- Regression tests (3 new): catalogue allowed for general member, denied for finance officer and logistics officer on all catalogue endpoints, denied for organisation-less user, active-organisation (not any-membership) authorisation for a multi-organisation user, PATCH-archive public-profile clearing.
+- Verification actually executed: Ruff/Django checks/makemigrations pass; SQLite pytest 31 passed, 11 skipped; PostgreSQL pytest as `agriflow_app` with `RUN_RLS_TESTS=1` 42 passed in 65.71s; frontend ESLint/TypeScript/Vitest 28 passed/production build pass; `docker compose config -q` pass.
+- PR #4 left open and unmerged pending independent re-review; Phase 3 not started.

@@ -64,3 +64,14 @@ Detailed handoff: `docs/development/handoffs/PHASE1-PR-B-CONTINUITY-HANDOFF.md` 
 
 Phase 2 report: `docs/development/PHASE2-IMPLEMENTATION-REPORT.md`.
 Internal handoff: `docs/development/handoffs/PHASE2-CONTINUITY-HANDOFF.md`.
+
+## Phase 2 PR #4 review remediation (2026-12-15)
+
+| Area | Status | Notes |
+|---|---|---|
+| Catalogue `catalogue.view` enforcement | Tested and verified (local) | Enforced against the active organisation from the server-side session on all catalogue endpoints; finance/logistics officers and organisation-less users denied; multi-organisation active-context test added |
+| Producer archive consistency | Tested and verified (local) | PATCH to `archived` now clears `is_public_profile`, matching the archive operation |
+| Producer location form | Implemented; lint/type/build verified | Location name cleared only after a successful save |
+| PR #4 | Open, unmerged | Awaiting independent re-review and CI on the remediation head; Phase 3 not started |
+
+Local verification: PostgreSQL pytest as `agriflow_app` 42 passed; SQLite 31 passed/11 skipped; frontend lint/TypeScript/Vitest 28/build pass.
