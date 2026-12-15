@@ -53,7 +53,12 @@ export default function ProducersPage() {
         setOrgs(mine);
         const initial = mine.find((o) => o.is_active)?.id ?? mine[0]?.id ?? "";
         setOrgId(initial);
-        if (initial) await loadProducers(initial);
+        if (initial) {
+          if (!mine.find((o) => o.is_active)) {
+            try { await organisationService.switchTo(initial); } catch { /* list call below surfaces membership errors */ }
+          }
+          await loadProducers(initial);
+        }
       } catch (err) {
         if (active) setError(err instanceof ApiError ? err.detail : "Could not load your organisations.");
       }

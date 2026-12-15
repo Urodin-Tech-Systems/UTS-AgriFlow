@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { catalogueService } from "@/services/catalogue";
+import { organisationService } from "@/services/organisations";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
@@ -44,6 +45,11 @@ export default function CataloguePage() {
     let active = true;
     (async () => {
       try {
+        // Catalogue access is checked against the active organisation
+        // (catalogue.view); ensure one is selected in the session.
+        const mine = await organisationService.mine();
+        const current = mine.find((o) => o.is_active) ?? mine[0];
+        if (current && !current.is_active) await organisationService.switchTo(current.id);
         const [cats, comms, us, gs, attrs] = await Promise.all([
           catalogueService.categories(),
           catalogueService.commodities(),
