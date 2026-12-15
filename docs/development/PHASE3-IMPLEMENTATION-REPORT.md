@@ -213,3 +213,117 @@ claimed as E2E.
 Pull request #5 against `main` is opened from
 `feat/phase3-procurement-aggregation` and left unmerged for
 independent review.
+
+## 7. PR #5 independent review remediation (2026-12-15)
+
+An independent review of the Phase 3 implementation raised three
+integrity findings. All three are corrected on
+`feat/phase3-procurement-aggregation` (commits `363ca38` fix,
+`fd84cc6` tests, plus this documentation update). No API contract,
+RLS policy, database role or tenant-context behaviour was changed,
+and no new dependencies were introduced.
+
+### Finding 1 - requirement status after delivery corrections
+
+Root cause: `_recompute_requirement_status()` returned a requirement
+to `open` only from `partially_fulfilled`, so a `fulfilled`
+requirement stayed fulfilled after its final received delivery was
+corrected to `rejected`. Correction: the recomputation derives
+`fulfilled` only when every line has received its full quantity,
+`partially_fulfilled` when any received quantity remains, and
+`open` when no received quantity remains and the requirement was
+previously partially fulfilled or fulfilled. Manually controlled
+states (`draft`, `cancelled`, `expired`) are preserved and are never
+silently reopened; `partially_fulfilled` and `fulfilled` remain
+system-derived only and cannot be set through the transitions API.
+
+### Finding 2 - concurrency-safe over-fulfilment protection
+
+Root cause: the received-total check ran without serialising
+concurrent delivery writes, so two requests could pass validation
+against the same remaining quantity. Correction: a
+`_lock_requirement()` helper fetches the parent requirement with
+`select_for_update()` inside the existing `tenant_context`
+transaction. Delivery creation validates and writes after acquiring
+the lock; delivery updates resolve the parent requirement, lock it,
+then re-fetch and lock the delivery row before validating, saving
+and recomputing status. Requirement transitions and line additions
+use the same lock. Lock order is consistent (requirement row first,
+then child rows). On SQLite the lock is a no-op and the sequential
+tests below cover the logic there.
+
+### Finding 3 - aggregation batch commodity/unit integrity
+
+Root cause: `update_batch()` allowed commodity or unit changes after
+collection records or procurement deliveries referenced the batch,
+stranding historical records with inconsistent values. Correction:
+actual changes to `commodity_id` or `unit_id` are rejected with a
+validation error when any `CollectionRecord` or `DeliveryRecord`
+references the batch in the same organisation. Re-submitting the
+same value remains a no-op, batches without references can still be
+changed, and other metadata updates (for example title) continue to
+work. Historical records are never rewritten.
+
+### Regression tests added
+
+- `tests/integration/test_phase3_review_remediation.py` (5 tests):
+  delivery-correction status recomputation across
+  fulfilled/open/partially_fulfilled; cancelled and expired
+  requirements are not reopened (corrections rejected with 400);
+  sequential create/update over-fulfilment rejection, rejected
+  deliveries not consuming capacity, and capacity release on
+  rejection; batch commodity/unit changeable before references;
+  batch commodity/unit locked after collections and after a
+  delivery-only reference, with safe metadata updates preserved.
+- `tests/security/test_phase3_rls.py::test_concurrent_deliveries_cannot_overfulfil`
+  (PostgreSQL, `transaction=True`): two worker threads on independent
+  database connections race to deliver 60 units against a 100-unit
+  line. Exactly one succeeds and the other fails validation; the
+  received total remains 60. Test-environment note: earlier Phase 2
+  transaction tests flush the migrated catalogue seed and the runtime
+  role cannot reseed SELECT-only catalogue data, so this test's setup
+  re-inserts the minimal catalogue rows as the test-database table
+  owner and re-enables (and forces) catalogue RLS immediately after.
+  Tenant tables, policies and tenant context are untouched, and the
+  production runtime role is not the table owner and cannot perform
+  that DDL. The delivery writes themselves execute as `agriflow_app`
+  under `RUN_RLS_TESTS=1`.
+
+### Verification actually executed for the remediation (local, 2026-12-15)
+
+- Ruff: pass. Django system check: 0 issues. Migration consistency
+  (`makemigrations --check --dry-run`): no changes detected. No new
+  migrations were required.
+- SQLite pytest: **41 passed, 15 skipped in 72.62s** (RLS/concurrency
+  tests skip without PostgreSQL, as designed).
+- PostgreSQL migrations as `agriflow_owner`: OK (no migrations to
+  apply). PostgreSQL pytest as `agriflow_app` with
+  `RUN_RLS_TESTS=1`: **56 passed in 131.74s**, including the new
+  concurrency regression test in full-suite ordering. An earlier
+  full-suite run failed only the new concurrency test at catalogue
+  setup (seed flushed by preceding Phase 2 transaction tests); the
+  test setup reseeding described above resolves that harness issue
+  without changing application behaviour, and the targeted test then
+  passed in isolation (1 passed in 9.68s) before the full-suite pass.
+- Frontend (unchanged by this remediation): ESLint pass; TypeScript
+  pass; Vitest **31 passed (7 files)**; production Next.js build
+  pass, including `/app/procurement`, `/app/procurement/[id]`,
+  `/app/aggregation` and `/app/aggregation/[id]`.
+- `docker compose config -q`: pass. `agriflow-db-1` (PostgreSQL 16,
+  host port 5440) and `agriflow-redis-1` (Redis 7) healthy; unrelated
+  containers were not stopped, removed or reconfigured.
+- Browser click-through was not performed for this remediation; no
+  browser E2E is claimed. CI status on PR #5 is reported separately
+  after push and is not claimed from local results.
+
+### Remaining limitations after remediation
+
+- The concurrency guarantee relies on PostgreSQL row locking within
+  the tenant transaction; SQLite remains a development fallback only
+  (its locking is a no-op) and RLS/concurrency evidence is
+  PostgreSQL-only, by design.
+- All previously documented Phase 3 limitations remain: no
+  marketplace exposure, payments, inventory/warehousing, logistics,
+  offline sync or analytics; sourcing is progress traceability, not
+  purchase; deliveries and collections create no inventory or
+  financial records.

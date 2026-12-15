@@ -90,3 +90,14 @@ Local verification: PostgreSQL pytest as `agriflow_app` 42 passed; SQLite 31 pas
 
 Phase 3 report: `docs/development/PHASE3-IMPLEMENTATION-REPORT.md`.
 Internal handoff: `docs/development/handoffs/PHASE3-CONTINUITY-HANDOFF.md`.
+
+## Phase 3 PR #5 review remediation update (2026-12-15)
+
+| Area | Status | Notes |
+|---|---|---|
+| Delivery-correction status recomputation | Tested and verified (local) | Fulfilled requirements reopen when no received quantity remains; cancelled/expired preserved; derived states remain non-manual |
+| Concurrency-safe over-fulfilment | Tested and verified (PostgreSQL, local) | Parent requirement row locked with `select_for_update()` in delivery create/update, transitions and line addition; two-connection race test passes as `agriflow_app` |
+| Aggregation batch commodity/unit integrity | Tested and verified (local) | Changes rejected once collections or deliveries reference the batch; safe metadata updates preserved |
+| Phase 3 PR | Open, unmerged | PR #5 remediation head pushed for re-review; Phase 4 not started |
+
+Local verification: PostgreSQL pytest as `agriflow_app` (RUN_RLS_TESTS=1) 56 passed; SQLite 41 passed/15 skipped; frontend ESLint/TypeScript/Vitest 31/build pass. See `docs/development/PHASE3-IMPLEMENTATION-REPORT.md` section 7.
