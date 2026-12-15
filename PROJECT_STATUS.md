@@ -27,8 +27,8 @@
 
 ## Immediate work
 
-1. Push branch `feat/phase1-identity-tenancy-backend` and open the Phase 1 PR-A pull request; confirm GitHub Actions green. (PR-A agent intentionally did not push or merge.)
-2. Phase 1 PR-B frontend foundation — see PHASE1_PR_A_AGENT_REPORT.md §11 for exact instructions.
+1. Push branch `feat/phase1-identity-tenancy-backend` and open the Phase 1 PR-A pull request; confirm GitHub Actions green. (Branch not yet pushed; no pull request opened.)
+2. Phase 1 PR-B frontend foundation — see the [Phase 1 PR-A implementation report](docs/development/PHASE1-PR-A-IMPLEMENTATION-REPORT.md) and the internal continuity handoff (§8) at `docs/development/handoffs/PHASE1-PR-A-CONTINUITY-HANDOFF.md`.
 3. Market/customer discovery and pilot validation (commercial gate, section 27) — Q7 remains open.
 4. Q4–Q10 and Q12–Q14 remain open per docs/architecture/UNRESOLVED-QUESTIONS.md (storage, payments, pricing, legal, deployment/backup, inventory valuation, offline sync, search).
 
