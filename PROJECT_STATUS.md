@@ -118,6 +118,18 @@ Local verification: PostgreSQL pytest as `agriflow_app` (RUN_RLS_TESTS=1) 59 pas
 |---|---|---|
 | Local preview recovery | Verified (local) | Frontend 3001 500 root cause: stale `next start` manifests after `.next` rebuild (`MODULE_NOT_FOUND ./956.js`); clean build + restart on 3001 → 200. Backend 8001 health 200 (restarted on current HEAD, PostgreSQL as `agriflow_app`). PG/Redis containers untouched, healthy |
 | Deterministic PostgreSQL lock-wait tests | Tested and verified (PostgreSQL, local) | Sleep-based blocking check replaced with `pg_backend_pid()` and `pg_blocking_pids()` as primary lock-wait proof, with `pg_locks` tuple inspection as fallback; both orderings for collections and deliveries via actual services (4 tests, executed not skipped) |
-| Phase 3 PR | Open, unmerged | PR #5 pushed for re-review/CI; Phase 4 not started |
+| Phase 3 PR | Merged | PR #5 merged as `2ef7b84`; authenticated browser workflow QA remains the final pre-Phase-4 gate |
 
 Local verification: PostgreSQL pytest as `agriflow_app` (RUN_RLS_TESTS=1) 60 passed (concurrency file alone: 4 passed); SQLite 41 passed/19 skipped; frontend ESLint/TypeScript/Vitest 31/build pass; `docker compose config -q` pass; backend health 200; frontend 3001 → 200. See `docs/development/PHASE3-IMPLEMENTATION-REPORT.md` section 9.
+## Phase 3 merge closeout (2026-12-15)
+
+| Area | Status | Notes |
+|---|---|---|
+| PR #5 Phase 3 implementation | Merged | Regular merge commit `2ef7b846e013789361993dd2a3be6f6b8f76164a`; reviewed head `54222b7` |
+| Required GitHub CI | Passed | Backend, frontend and compose-config all green on final head (two successful runs) |
+| Local main | Synced and clean | Matches `origin/main` at `2ef7b84`; feature branch auto-deleted remotely |
+| Local preview | Healthy | Frontend 3001 and backend 8001 returned HTTP 200; PostgreSQL/Redis untouched |
+| Browser smoke QA | Partially completed | Desktop public/auth pages and true mobile login; responsive widths 320–1440 no horizontal overflow; auth inputs labelled. Authenticated workflow click-through remains outstanding |
+| Phase 4 BUILD | Not started | Complete authenticated procurement/aggregation browser QA with disposable local QA organisation first |
+
+See `docs/development/PHASE3-IMPLEMENTATION-REPORT.md` §10 and `docs/development/handoffs/PHASE3-CONTINUITY-HANDOFF.md` §14.
