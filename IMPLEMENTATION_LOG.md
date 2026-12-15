@@ -92,3 +92,25 @@ This log records completed work and evidence. Do not record planned work as comp
 - Backend-dependent flows (real login, organisation switch, invitation acceptance) are unit-tested at the client/logic level only until PR-A merges and a combined local run is performed.
 - Invitation acceptance surfaces the backend refusal as presented; PR-A returns 400 on PostgreSQL and 403 on SQLite for a wrong-account token (both documented in PR-A).
 - No business modules are implemented; future modules appear in navigation only as disabled "Planned" items.
+
+## 2026-12-15 - Phase 1 integration: PR-A merge and PR-B rebase/verification
+
+### PR-A merge
+- PR #2 (`feat/phase1-identity-tenancy-backend` @ `87ab256`) verified OPEN/MERGEABLE with all GitHub Actions checks green (backend, frontend, compose-config), then merged to `main` with merge commit `db74a96d20d8ddeb3acdd27a88ea21d49615e5c2`. Remote `main` verified at `db74a96`.
+
+### PR-B rebase
+- `feat/phase1-frontend-foundation` rebased onto updated `origin/main` (`db74a96`). Conflicts only in `PROJECT_STATUS.md` and `IMPLEMENTATION_LOG.md`; both PR-A and PR-B content preserved. Rebased commits: `3655975`, `345362e`, `88632e2`, `91b80ee`, `213772b`. PR-B diff against updated `main` contains frontend and documentation changes only, plus the backend defect fix below (separate commit).
+
+### Full-stack verification (actually executed)
+- Environment: PostgreSQL 16 healthy on host port 5440, Redis 7 healthy (Compose). Ports 8000/3000 are held by the unrelated MOVA project on this machine and were left untouched; AgriFlow ran on Django 8001 (`agriflow_app`) and Next.js production 3001 through the same-origin proxy. Synthetic accounts and console-email tokens only.
+- Results: CSRF bootstrap 204; register 201; email verification 200; login 200; create two organisations 201; list/switch both directions 200; invitation create 201; wrong-account acceptance rejected 400; correct acceptance 201; member list reflects the joined member; non-member organisation access denied 403; profile update 200; password-reset request enumeration-safe 200 (unknown email identical), confirm 200, login with new password 200; change-password 200; logout 204; unauthenticated `/auth/me` 403.
+- Defect found and fixed (`f304603`): role assignment returned HTTP 500 - five `record_audit()` call sites pass `organisation_id=` but `core/audit.py` accepted only `organisation=`. Helper now accepts an `organisation_id` alias; regression test `test_owner_can_assign_and_remove_role` added. After the fix role assignment returns 204.
+
+### Quality gates (re-run after rebase/fix)
+- Backend: Ruff pass; Django check 0 issues; migrations as `agriflow_owner` OK, `makemigrations --check` clean; PostgreSQL pytest as `agriflow_app` with `RUN_RLS_TESTS=1`: 28 passed (41.86s), including RLS security tests.
+- Frontend: ESLint pass; TypeScript pass; Vitest 23 passed; production build pass (note: `API_ORIGIN` must be set at build time for `next start` as rewrites are baked into the build manifest; integration used a rebuild with `API_ORIGIN=http://127.0.0.1:8001`). `docker compose config -q` pass. No `localStorage`/`sessionStorage` token usage (grep clean).
+- Not performed: interactive browser click-through - the local browser-automation helper failed to start on this machine (`os error 3`); screen-reader/visual QA remains outstanding. HTTP-level evidence above is not claimed as browser E2E.
+
+### Known limitations carried forward
+- No Celery workers yet; production email provider, Redis-backed throttling cache, and same-origin reverse proxy for production deployment remain deployment tasks (documented in the PR-A report and PR-B handoff).
+- No business modules implemented; Phase 2 planning is the recommended next step after PR-B merges.

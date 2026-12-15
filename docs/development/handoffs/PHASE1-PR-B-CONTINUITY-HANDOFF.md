@@ -3,8 +3,9 @@
 **Repository:** `C:\Users\fortu\UTS\Projects\UTS-AgriFlow`
 **GitHub:** `https://github.com/Urodin-Tech-Systems/UTS-AgriFlow` (public visibility; proprietary UTS commercial software; no open-source licence)
 **Branch:** `feat/phase1-frontend-foundation`
-**Base commit:** `990e21a715d02f23a2a7d3482c83cacaa27f4e49` (`origin/main`, Phase 0 merge PR #1)
-**Status:** Implemented locally and committed; NOT pushed, NOT merged. Upstream tracking was deliberately unset on this branch.
+**Original base commit:** `990e21a715d02f23a2a7d3482c83cacaa27f4e49` (Phase 0 merge PR #1)
+**Rebased base:** `db74a96` (`origin/main` after PR #2 merge, 2026-12-15; see section 12)
+**Status:** PR-A merged to `main` (PR #2, merge commit `db74a96`); PR-B rebased onto updated `main`, full-stack HTTP integration verified locally, backend audit defect fixed (`f304603`). PR-B publication is the remaining step at time of writing.
 **Date:** 2026-12-15
 **Classification:** Internal engineering continuity document. Not linked from public README navigation.
 
@@ -59,7 +60,7 @@ Run from `apps/frontend` (`npm.cmd` on Windows PowerShell; Vitest/build steps re
 
 Test approach: Vitest node environment; pure-logic tests for guards/validation; API client tests with mocked `fetch` and a stubbed `document.cookie` (CSRF initialisation, header injection, error normalisation, 204 handling, network failure); component tests server-render markup via `renderToStaticMarkup` with JSX in `.test.tsx` files. `vitest.config.ts` includes `**/*.test.{ts,tsx}` and sets the automatic JSX runtime. No testing-library/jsdom dependency was added.
 
-Not performed: browser/manual end-to-end verification against a running PR-A backend, screen-reader testing, visual regression testing. These are deferred to integration (see section 9) and are not claimed as passed.
+Integration verification (2026-12-15, section 12) subsequently exercised the real stack over HTTP through the Next.js same-origin proxy; interactive browser automation remained unavailable on this machine (browser helper executable missing), so screen-level click-through was not claimed.
 
 ## 6. Build results
 
@@ -90,27 +91,35 @@ Push/PR status: not pushed (upstream intentionally unset; do not push without an
 
 ## 9. Known limitations and backend dependencies
 
-- Backend-dependent: every authenticated flow requires the PR-A Django backend (`/api/v1/auth/*`, organisations/members/roles/invitations endpoints). Until PR-A is merged or run alongside, flows are verified only at unit/component level with mocked fetch - not end-to-end in a browser.
+- Backend-dependent flows now verified over HTTP against the merged PR-A backend (section 12); interactive browser click-through remains outstanding because the local browser-automation helper is unavailable on this machine.
 - Contract risk: OpenAPI response bodies in PR-A are generic objects; `lib/types.ts` mirrors the PR-A service-layer dicts as inspected on the PR-A branch. If PR-A changes response shapes, update `lib/types.ts` and the services first.
 - Invitation acceptance for a wrong-account token returns `400` (PostgreSQL/RLS) or `403` (SQLite) from PR-A; UI displays the detail message in both cases.
 - Organisation creation requires a verified email (PR-A policy); the UI surfaces this state but cannot verify email without the backend mail flow, and in local development the console email backend is expected to supply tokens (never expose tokens in production responses - PR-A responsibility).
-- Browser visual QA, screen-reader pass and mobile device checks are outstanding; responsive behaviour is implemented in markup/CSS and logic-tested (disclosure semantics, guard decisions) but not visually verified.
+- Browser visual QA, screen-reader pass and mobile device checks are outstanding; responsive behaviour is implemented in markup/CSS and logic-tested (disclosure semantics, guard decisions) but not visually verified. The local browser-automation tool failed to start (`failed to start helper: os error 3`), so no browser E2E result is claimed.
+- Production build note: `next.config.mjs` rewrites are baked into the production build manifest, so `API_ORIGIN` must be set at **build** time for `next start` (it is read at server start in `next dev`). Integration testing on this machine required a rebuild with `API_ORIGIN=http://127.0.0.1:8001` because ports 8000/3000 are occupied by the unrelated MOVA project, which must not be disturbed.
 - Vitest/build had to be run outside the sandbox on this machine (esbuild directory access); on a normal dev machine/CI plain `npm.cmd run test`/`build` should work - confirm in CI once pushed.
 - `outputFileTracingRoot` pinning assumes the frontend package directory; if the repo is later restructured into a workspace, revisit.
 
 ## 10. PR-A integration status
 
-- PR-A branch `feat/phase1-identity-tenancy-backend` at `87ab256b` (short `87ab256`): implemented locally (identity, organisations/RBAC, PostgreSQL RLS, audit foundations, professional implementation report + its own continuity handoff under `docs/development/handoffs/` on that branch), NOT pushed, NOT merged.
-- PR-B deliberately does not contain PR-A commits, per PR-B branch discipline. PR-B was branched from `origin/main` (`990e21a`) and PR-A code/schema were used read-only as the integration reference (`git show` inspection; no files copied from PR-A except contract knowledge re-expressed in frontend types/services).
-- Merge implication: PR-B's frontend is inert without PR-A's backend. Integration order must be decided by the owner (recommended: push and merge PR-A first, then rebase/merge PR-B onto the updated `main`, then run combined end-to-end verification). Do not merge PR-B to `main` before/without that decision, and do not change repository visibility or add an open-source licence in either PR.
+- PR-A (PR #2, branch `feat/phase1-identity-tenancy-backend` @ `87ab256`) merged to `main` on 2026-12-15, merge commit `db74a96`; all GitHub Actions checks were green before merge.
+- PR-B was then rebased onto updated `origin/main` (`db74a96`). The only conflicts were in `PROJECT_STATUS.md` and `IMPLEMENTATION_LOG.md`; both sides were preserved. Rebased PR-B commits keep their original messages with new hashes (design `3655975`, api `345362e`, pages `88632e2`, tests `91b80ee`, docs `213772b`). The PR-B diff against updated `main` contains only frontend and documentation changes, plus one minimal backend defect fix (section 12).
+- Do not change repository visibility or add an open-source licence in either PR.
 
 ## 11. Recommended next implementation phase
 
-1. Owner decision on integration order; push PR-A (`feat/phase1-identity-tenancy-backend`) and open/merge its PR through normal review + CI.
-2. Rebase or merge updated `main` into `feat/phase1-frontend-foundation`; resolve only trivial conflicts (status/log/docs overlaps are expected because both branches update `PROJECT_STATUS.md`/`IMPLEMENTATION_LOG.md`).
-3. Combined local end-to-end run: PostgreSQL (host port `5440` on this machine; `5432` is held by the unrelated `uts-website-db-1` container - never stop/remove it) + Redis healthy via Compose, PR-A Django on `http://localhost:8000` (migrations already applied as owner during PR-A), PR-B `npm.cmd run dev` on `:3000` with default `API_ORIGIN`. Verify: CSRF bootstrap cookie through the Next rewrite, register -> verify (console token) -> login -> create organisation -> switch -> invite/accept with a second synthetic user -> role assignment -> profile change-password. Record results in `IMPLEMENTATION_LOG.md`; fix contract drift in `lib/types.ts`/`services/*` only (do not change backend contracts silently).
-4. Push PR-B, open PR against `main`, watch CI (frontend lint/typecheck/test/build; backend suites unaffected but will run).
-5. Only after integration: visual/screen-reader QA pass, then plan Phase 2 scope (no business modules were started in PR-A/PR-B).
+1. Push PR-B, open PR against `main`, watch CI (frontend lint/typecheck/test/build; backend suites will also run).
+2. Visual/screen-reader QA pass in a real browser, including the unverified-email and empty-organisation states.
+3. Plan Phase 2 scope (no business modules were started in PR-A/PR-B).
+
+## 12. Integration verification evidence (2026-12-15)
+
+- PR-A merge: PR #2 merged with merge commit `db74a96d20d8ddeb3acdd27a88ea21d49615e5c2`; `origin/main` verified at that commit.
+- Ports: this machine's 8000/3000 are held by the unrelated MOVA project (left running and untouched), so AgriFlow ran on Django `127.0.0.1:8001` (`agriflow_app` runtime role, console email backend, unbuffered log) and Next.js production server `127.0.0.1:3001`. PostgreSQL 16 on host port 5440 and Redis 7 healthy via Compose; unrelated containers untouched.
+- HTTP flows executed through the Next.js same-origin proxy (`/api/v1/`) with synthetic accounts (`itg.*@example.com`) and console-email tokens: CSRF bootstrap 204; register 201; email verification 200; login 200; create two organisations 201; organisation list shows both; switch organisation 200 (both directions); invite 201; wrong-account invitation acceptance rejected 400; correct-account acceptance 201; member's organisation list includes the joined organisation; non-member organisation detail denied 403; role assignment 204 (after fix below); profile update 200; password-reset request 200 with enumeration-safe message for unknown emails; reset confirmation 200 and login with the new password 200; change-password 200; logout 204; `/auth/me` after logout 403; anonymous `/auth/me` 403.
+- Defect found and fixed: role assignment (and role update/delete, role removal, member status change) returned HTTP 500 because five `record_audit()` call sites pass `organisation_id=` while the helper accepted only `organisation=`. Fixed in `apps/backend/core/audit.py` (`f304603`) by accepting an `organisation_id` alias, plus regression test `test_owner_can_assign_and_remove_role`. This is the sole backend change in the PR-B diff and is a separate commit.
+- Quality gates re-run after rebase/fix: backend Ruff pass; Django check 0 issues; migrations as `agriflow_owner` applied/no pending (`makemigrations --check` clean); PostgreSQL pytest as `agriflow_app` with `RUN_RLS_TESTS=1`: **28 passed** (incl. RLS security tests and the new regression test); frontend ESLint pass; TypeScript pass; Vitest **23 passed**; production build pass (rebuilt with `API_ORIGIN=http://127.0.0.1:8001`); `docker compose config -q` pass. No `localStorage`/`sessionStorage` usage in auth/API code (grep clean).
+- Not performed: interactive browser click-through (local browser-automation helper unavailable), screen-reader and visual QA. HTTP-level results above are the integration evidence; they are not represented as browser E2E.
 
 ### Files to inspect first in the next session
 

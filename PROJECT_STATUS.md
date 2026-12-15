@@ -22,12 +22,12 @@
 | Audit logging (PR-A) | Implemented (local) | Append-only AuditEvent (model guard + REVOKE UPDATE/DELETE for agriflow_app); security-sensitive actions recorded without secrets/tokens |
 | Proprietary IP / licensing | Implemented | ADR-0011; docs/legal/PROPRIETARY-NOTICE.md; docs/legal/THIRD-PARTY-LICENCES.md. No open-source licence; repository stays PUBLIC |
 | API contract (PR-A) | Tested and verified (local) | /api/v1/ URL versioning; drf-spectacular schema generates with 0 errors; Swagger UI at /api/v1/docs/ |
-| Phase 1 frontend foundation (PR-B) | Implemented; unit-tested | Design tokens (#174B35/#287A50/#D9A52E/#F1D78A/#F5F7F2/#202B24/#738075 + semantic colours), auth screens, organisation selection, workspace shell, same-origin proxy. Next task |
+| Phase 1 frontend foundation (PR-B) | Tested and verified (HTTP integration) | Design tokens (#174B35/#287A50/#D9A52E/#F1D78A/#F5F7F2/#202B24/#738075 + semantic colours), auth screens, organisation selection, workspace shell, same-origin proxy. Full-stack HTTP flows verified against merged PR-A 2026-12-15; interactive browser QA outstanding |
 | Business modules (marketplace, procurement, subscriptions, etc.) | Deferred | Deliberately not implemented in Phase 1 PR-A |
 
 ## Immediate work
 
-1. Complete PR-B full-stack integration verification against merged PR-A, run quality gates, push `feat/phase1-frontend-foundation`, and open the PR-B pull request (do not merge without review).
+1. Push `feat/phase1-frontend-foundation` and open the PR-B pull request (do not merge without review); confirm GitHub Actions green.
 2. Phase 1 PR-A implementation report: `docs/development/PHASE1-PR-A-IMPLEMENTATION-REPORT.md`; internal continuity handoff at `docs/development/handoffs/PHASE1-PR-A-CONTINUITY-HANDOFF.md`.
 3. Market/customer discovery and pilot validation (commercial gate, section 27) — Q7 remains open.
 4. Q4–Q10 and Q12–Q14 remain open per docs/architecture/UNRESOLVED-QUESTIONS.md (storage, payments, pricing, legal, deployment/backup, inventory valuation, offline sync, search).
@@ -41,9 +41,9 @@ Use only: Planned, In progress, Implemented, Tested and verified, Blocked, or De
 | Area | Status | Notes |
 |---|---|---|
 | Design system and reusable UI components | Implemented; component-tested | `docs/design/DESIGN-SYSTEM.md`; tokens in `apps/frontend/app/globals.css` |
-| Authentication experience | Implemented; unit-tested, backend-dependent | PR-A `/api/v1/auth/*` contract |
-| Organisation experience | Implemented; backend-dependent | Backend authorizes every request |
-| Same-origin API client and CSRF handling | Implemented; unit-tested | `/api/v1/` prefix, dev rewrite to `API_ORIGIN`; production reverse proxy required |
+| Authentication experience | Tested and verified (HTTP integration) | Register/verify/login/logout/reset/profile exercised through the proxy against merged PR-A; browser click-through outstanding |
+| Organisation experience | Tested and verified (HTTP integration) | Create/list/switch/invite (incl. wrong-account rejection)/roles exercised; backend authorizes every request |
+| Same-origin API client and CSRF handling | Tested and verified (HTTP integration) | `/api/v1/` prefix via Next rewrite (note: `API_ORIGIN` is baked at production build time); production reverse proxy required |
 | Authenticated workspace shell | Implemented | Responsive navigation; future modules disabled Planned items |
 | PR-A backend merge to `main` | Tested and verified | Merged PR #2, merge commit `db74a96`; PR-B rebased onto updated `origin/main` |
 | Business modules | Deferred | Out of scope for Phase 1 PR-A/PR-B |
