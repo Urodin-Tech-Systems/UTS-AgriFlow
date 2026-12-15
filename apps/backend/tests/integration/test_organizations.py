@@ -244,6 +244,54 @@ def test_role_assignment_escalation_is_rejected(api_client, make_user):
     assert mine[0]["roles"] == ["General Member"]
 
 
+def test_owner_can_assign_and_remove_role(api_client, make_user):
+    """Regression: role assignment/removal audit calls used an
+    ``organisation_id`` kwarg that ``record_audit`` did not accept,
+    returning HTTP 500 on the success path."""
+    owner = _verified_client(api_client, make_user, "assigner@example.test")
+    org_id = api_client.post(
+        "/api/v1/organisations", {"name": "Assign Org"}, format="json"
+    ).json()["id"]
+    api_client.post(
+        f"/api/v1/organisations/{org_id}/invitations",
+        {"email": "assignee@example.test"},
+        format="json",
+    )
+    token = extract_token_from_outbox(0)
+    assignee = make_user(email="assignee@example.test", verified=True)
+    api_client.force_authenticate(user=assignee)
+    accepted = api_client.post("/api/v1/invitations/accept", {"token": token}, format="json")
+    assert accepted.status_code == 201
+    membership_id = accepted.json()["id"]
+
+    api_client.force_authenticate(user=owner)
+    roles = api_client.get(f"/api/v1/organisations/{org_id}/roles").json()
+    manager_role = next(r for r in roles if r["system_key"] == "manager")
+
+    assigned = api_client.post(
+        f"/api/v1/organisations/{org_id}/members/{membership_id}/roles",
+        {"role_id": manager_role["id"]},
+        format="json",
+    )
+    assert assigned.status_code == 204
+
+    api_client.force_authenticate(user=assignee)
+    mine = api_client.get("/api/v1/me/organisations").json()
+    org_entry = next(entry for entry in mine if entry["id"] == org_id)
+    assert "Manager" in org_entry["roles"]
+
+    api_client.force_authenticate(user=owner)
+    removed = api_client.delete(
+        f"/api/v1/organisations/{org_id}/members/{membership_id}/roles/{manager_role['id']}"
+    )
+    assert removed.status_code == 204
+
+    api_client.force_authenticate(user=assignee)
+    mine = api_client.get("/api/v1/me/organisations").json()
+    org_entry = next(entry for entry in mine if entry["id"] == org_id)
+    assert org_entry["roles"] == ["General Member"]
+
+
 def test_openapi_schema_served_under_v1(api_client):
     response = api_client.get("/api/v1/schema/?format=json")
     assert response.status_code == 200
