@@ -11,6 +11,8 @@ import { OrganisationSwitcher } from "./OrganisationSwitcher";
 const NAV = [
   { href: "/app", label: "Workspace" },
   { href: "/app/organisations", label: "Organisations" },
+  { href: "/app/catalogue", label: "Commodity catalogue" },
+  { href: "/app/producers", label: "Producers & suppliers" },
   { href: "/app/profile", label: "My profile" },
 ] as const;
 
