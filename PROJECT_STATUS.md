@@ -75,3 +75,18 @@ Internal handoff: `docs/development/handoffs/PHASE2-CONTINUITY-HANDOFF.md`.
 | PR #4 | Open, unmerged | Awaiting independent re-review and CI on the remediation head; Phase 3 not started |
 
 Local verification: PostgreSQL pytest as `agriflow_app` 42 passed; SQLite 31 passed/11 skipped; frontend lint/TypeScript/Vitest 28/build pass.
+
+## Phase 3 procurement & aggregation update (2026-12-15)
+
+| Area | Status | Notes |
+|---|---|---|
+| Procurement requirements, lines, sourcing, deliveries | Tested and verified (local) | `procurement` app; derived fulfilment from received deliveries; no over-fulfilment; sourcing is progress traceability, not purchase/settlement. ADR-0013 |
+| Aggregation batches and collections | Tested and verified (local) | `aggregation` app; accepted collections totalled; batch commodity/unit rules enforced |
+| RBAC (`procurement.*`, `aggregation.*`) | Tested and verified (local) | Catalogue + backfill migration; finance officer has neither; deny-by-default preserved |
+| Tenant isolation / RLS | Tested and verified (local) | ENABLE+FORCE RLS on 6 new tables; PostgreSQL suite as `agriflow_app` (RUN_RLS_TESTS=1): 50 passed; SQLite: 36 passed/14 skipped |
+| Frontend workflows | Implemented; unit-tested | `/app/procurement`, `/app/procurement/[id]`, `/app/aggregation`, `/app/aggregation/[id]`; ESLint/TypeScript/Vitest 31/build pass. Interactive browser QA outstanding |
+| Marketplace, payments, inventory/warehousing, logistics, offline sync, analytics | Deferred | Later phases; requirements are organisation-private |
+| Phase 3 PR | Open, unmerged | PR #5 from `feat/phase3-procurement-aggregation`; CI runs on GitHub after push |
+
+Phase 3 report: `docs/development/PHASE3-IMPLEMENTATION-REPORT.md`.
+Internal handoff: `docs/development/handoffs/PHASE3-CONTINUITY-HANDOFF.md`.
