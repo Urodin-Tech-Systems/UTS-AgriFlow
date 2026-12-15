@@ -33,3 +33,29 @@ This log records completed work and evidence. Do not record planned work as comp
 
 ### Validation
 - No application tests run; no application code exists yet.
+
+## 2026-12-15 — Phase 1 PR-A backend foundation (branch `feat/phase1-identity-tenancy-backend`)
+
+### Scope (backend only; no frontend screens, no business modules)
+- Identity (`apps/backend/identity/`): custom UUID user, email `USERNAME_FIELD`, full-email normalisation, registration/login/logout/profile, email verification, password reset (enumeration-safe) + change, CSRF endpoint, hashed single-use expiring tokens (verify 24h / reset 1h), Django password validators, console email backend, IP+email throttling (locmem in dev). Policy: unverified users may log in; organisation creation requires a verified email.
+- Organisations (`apps/backend/organizations/`): organisation CRUD + lifecycle (active/suspended/closed), memberships, hashed invitations (72h TTL), 8-permission catalogue + system roles (owner/administrator/manager/etc.), org-scoped RBAC enforced server-side, last-active-owner protection, invitation/role escalation checks, member listing, organisation switching (session active_org_id), org audit listing.
+- Tenancy/security (`apps/backend/core/`): transaction-local `tenant_context`/`user_context` via `set_config(..., true)`, append-only `AuditEvent`, tenant middleware (unverified hints only — services always verify membership).
+- PostgreSQL RLS: ENABLE + FORCE ROW LEVEL SECURITY with `tenant_isolation` policies on organisations_organisation, organizations_membership, organizations_role, organizations_rolepermission, organizations_membershiprole, organizations_invitation, core_auditevent. Roles `agriflow_owner` (DDL/migrations) vs `agriflow_app` (LOGIN, NOBYPASSRLS, audit INSERT/SELECT only). Missing tenant context denies reads and writes.
+- Infra/CI: `POSTGRES_HOST_PORT` parameterised (default 5432); role init script `infrastructure/docker/postgres/init-roles.sh`; CI migrates as owner and tests as `agriflow_app` with `RUN_RLS_TESTS=1`.
+- Docs/legal: ADR-0003/0004/0005/0006 Accepted, new ADR-0011 (proprietary IP + design identity), `docs/legal/PROPRIETARY-NOTICE.md`, `docs/legal/THIRD-PARTY-LICENCES.md`; Q1/Q2/Q3/Q11 closed in UNRESOLVED-QUESTIONS. No open-source licence added; repository visibility unchanged.
+
+### Validation (actual runs, 2026-12-15, local Windows/Docker)
+- `ruff check .` — pass. `manage.py check` — 0 issues. `makemigrations --check --dry-run` — No changes detected.
+- `manage.py spectacular` — exit 0, 0 errors, schema 28,428 bytes; endpoints under `/api/v1/` with request schemas; Swagger UI `/api/v1/docs/`.
+- Docker Compose: PostgreSQL 16 healthy on host port 5440 (`POSTGRES_HOST_PORT=5440`; 5432 held by unrelated `uts-website-db-1`, untouched), Redis 7 healthy. `migrate` as `agriflow_owner` — all migrations OK; pg_class confirms ENABLE+FORCE RLS on all 7 tenant tables.
+- PostgreSQL pytest as `agriflow_app`, `RUN_RLS_TESTS=1`: **27 passed** (49.37s), including 7 RLS security tests (cross-tenant read ORM+raw SQL, insert/update/delete rejection, missing context, connection-reuse no-leak, own-memberships-only, audit append-only, ENABLE/FORCE assertion, runtime-role NOBYPASSRLS/non-superuser assertions).
+- SQLite fallback pytest: **20 passed, 7 skipped** (RLS tests skip without PostgreSQL; they fail if forced with RUN_RLS_TESTS=1 on a non-PostgreSQL backend).
+- Frontend: untouched by PR-A; existing frontend CI job unchanged and will run on the PR. Not re-run locally in this task.
+
+### Known limitations
+- `main` untouched; branch not pushed (per PR-A instructions) — GitHub Actions evidence pending push/PR.
+- Password-reset throttling uses locmem cache (dev/single-process); production needs Redis-backed cache before multi-process deploy.
+- Emails use the console/locmem backend in dev; production SMTP/transactional provider (Q-adjacent config) is not wired.
+- No Celery worker or background-job tenant context yet (helper exists in core.tenancy; workers are a later phase).
+- OpenAPI response bodies are generic objects for service-layer dict responses; request schemas are precise. Response serializers are a future polish item.
+- `agriflow_app` has CREATEDB locally for pytest test-database creation; remove in production (documented in init-roles.sh/.env.example).
