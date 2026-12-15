@@ -194,6 +194,45 @@ def _lock_requirement(org_id, requirement_id):
     return req
 
 
+def _lock_batch(org_id, batch_id):
+    """Fetch an aggregation batch row FOR UPDATE (PostgreSQL row lock).
+
+    Batch-integrity lock coordination (Phase 3 concurrency remediation):
+    delivery creation/update must hold the referenced batch's row lock
+    before validating its commodity/unit and creating/changing the
+    delivery reference -- the same lock ``aggregation.services``
+    ``update_batch``/``create_collection`` acquire. This serialises a
+    batch commodity/unit change against delivery-reference creation.
+
+    Global lock order (never reversed): (1) procurement requirement row,
+    (2) aggregation batch row(s) -- multiple batch ids are always locked
+    in sorted order by ``str(pk)`` below callers, (3) delivery row.
+    ``aggregation.services`` paths take only the batch lock and never
+    wait on requirement/delivery locks afterwards, so no cycle arises.
+    Callers must already be inside ``tenant_context``. On SQLite no-op.
+    """
+    from aggregation.models import AggregationBatch
+
+    batch = (
+        AggregationBatch.objects.select_for_update()
+        .filter(organisation_id=org_id, pk=batch_id)
+        .first()
+    )
+    if batch is None:
+        raise ValidationError(
+            {"aggregation_batch_id": ["Unknown aggregation batch in this organisation."]}
+        )
+    return batch
+
+
+def _lock_batches(org_id, batch_ids):
+    """Lock several batches in deterministic (sorted-by-str-pk) order."""
+    locked = {}
+    for batch_id in sorted({str(b) for b in batch_ids if b is not None}):
+        locked[batch_id] = _lock_batch(org_id, batch_id)
+    return locked
+
+
 def _get_line(org_id, requirement, line_id):
     line = RequirementLine.objects.filter(
         organisation_id=org_id, requirement=requirement, pk=line_id
@@ -561,12 +600,11 @@ def update_sourcing(user, organisation_id, record_id, data):
 # --- Deliveries -----------------------------------------------------------
 
 
-def _validate_delivery(org_id, line, data, exclude_delivery_id=None):
+def _validate_delivery(org_id, line, data, exclude_delivery_id=None, batch=None):
     unit = _resolve_active_unit(data["unit_id"])
     if unit.pk != line.unit_id:
         raise ValidationError({"unit_id": ["Unit must match the requirement line unit."]})
     grade = _resolve_grade(data.get("grade_id"))
-    batch = None
     outcome = data.get("outcome") or DeliveryOutcome.RECEIVED
     if outcome == DeliveryOutcome.RECEIVED:
         already = _received_total(line.pk)
@@ -578,15 +616,11 @@ def _validate_delivery(org_id, line, data, exclude_delivery_id=None):
             raise ValidationError(
                 {"quantity": ["This delivery would over-fulfil the requirement line."]}
             )
-    batch_id = data.get("aggregation_batch_id")
-    if batch_id:
-        from aggregation.models import AggregationBatch
-
-        batch = AggregationBatch.objects.filter(organisation_id=org_id, pk=batch_id).first()
-        if batch is None:
-            raise ValidationError(
-                {"aggregation_batch_id": ["Unknown aggregation batch in this organisation."]}
-            )
+    # ``batch`` is the row-locked, re-fetched batch supplied by the caller
+    # (see _lock_batch / lock order above); never validate against an
+    # unlocked read. Callers pass batch=None only when no batch is
+    # referenced (aggregation_batch_id empty/None).
+    if data.get("aggregation_batch_id"):
         if batch.commodity_id != line.commodity_id or batch.unit_id != line.unit_id:
             raise ValidationError(
                 {"aggregation_batch_id": ["Batch commodity/unit must match the requirement line."]}
@@ -618,7 +652,10 @@ def create_delivery(user, organisation_id, requirement_id, data):
                 {"detail": "Deliveries can only be recorded against open requirements."}
             )
         line = _get_line(organisation_id, req, data["requirement_line_id"])
-        unit, grade, batch, outcome = _validate_delivery(organisation_id, line, data)
+        # Lock order: requirement (above) -> batch row -> delivery create.
+        locked_batches = _lock_batches(organisation_id, [data.get("aggregation_batch_id")])
+        batch = locked_batches.get(str(data.get("aggregation_batch_id")))
+        unit, grade, batch, outcome = _validate_delivery(organisation_id, line, data, batch=batch)
         delivery = DeliveryRecord.objects.create(
             organisation_id=organisation_id,
             requirement_line=line,
@@ -651,9 +688,12 @@ def create_delivery(user, organisation_id, requirement_id, data):
 def update_delivery(user, organisation_id, delivery_id, data):
     require_permission(user, organisation_id, MANAGE)
     with tenant_context(organisation_id, user.pk, user.email):
-        # Establish the parent requirement from an unlocked lookup, lock it,
-        # then re-fetch the delivery under lock before validating/writing.
-        # Lock order matches create_delivery: requirement, then child rows.
+        # Lock order: requirement row, then aggregation batch row(s) in
+        # deterministic sorted order, then the delivery row (see
+        # _lock_batch). An unlocked peek identifies the current/target
+        # batch ids; after the delivery lock is taken the merged values
+        # are recomputed and any batch not yet locked is locked before
+        # validation, so validation always uses a locked, current batch.
         requirement_id = (
             DeliveryRecord.objects.filter(organisation_id=organisation_id, pk=delivery_id)
             .values_list("requirement_line__requirement_id", flat=True)
@@ -662,6 +702,13 @@ def update_delivery(user, organisation_id, delivery_id, data):
         if requirement_id is None:
             raise Http404("Delivery record not found in this organisation.")
         req = _lock_requirement(organisation_id, requirement_id)
+        peeked_batch_id = (
+            DeliveryRecord.objects.filter(organisation_id=organisation_id, pk=delivery_id)
+            .values_list("aggregation_batch_id", flat=True)
+            .first()
+        )
+        target_batch_id = data.get("aggregation_batch_id", peeked_batch_id)
+        locked_batches = _lock_batches(organisation_id, [peeked_batch_id, target_batch_id])
         delivery = (
             DeliveryRecord.objects.select_for_update()
             .filter(organisation_id=organisation_id, pk=delivery_id)
@@ -680,8 +727,22 @@ def update_delivery(user, organisation_id, delivery_id, data):
             "outcome": data.get("outcome", delivery.outcome),
             "aggregation_batch_id": data.get("aggregation_batch_id", delivery.aggregation_batch_id),
         }
+        if (
+            merged["aggregation_batch_id"] is not None
+            and str(merged["aggregation_batch_id"]) not in locked_batches
+        ):
+            locked_batches.update(_lock_batches(organisation_id, [merged["aggregation_batch_id"]]))
+        batch = (
+            locked_batches.get(str(merged["aggregation_batch_id"]))
+            if merged["aggregation_batch_id"]
+            else None
+        )
         unit, grade, batch, outcome = _validate_delivery(
-            organisation_id, delivery.requirement_line, merged, exclude_delivery_id=delivery.pk
+            organisation_id,
+            delivery.requirement_line,
+            merged,
+            exclude_delivery_id=delivery.pk,
+            batch=batch,
         )
         delivery.unit, delivery.grade, delivery.aggregation_batch = unit, grade, batch
         delivery.quantity = merged["quantity"]

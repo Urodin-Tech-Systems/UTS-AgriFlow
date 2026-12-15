@@ -117,6 +117,32 @@ def _get_batch(org_id, batch_id):
     return batch
 
 
+def _lock_batch(org_id, batch_id):
+    """Fetch the batch row FOR UPDATE (PostgreSQL row lock).
+
+    Batch-integrity lock coordination (Phase 3 concurrency remediation):
+    every service path that creates/changes a reference to a batch, and
+    ``update_batch`` itself, must hold this same row lock before reading
+    the batch commodity/unit or checking for existing references. That
+    serialises "change batch commodity/unit" against "create collection"
+    and "create/change delivery" (see procurement.services, lock order:
+    requirement row, then batch row(s), then delivery row). Paths here
+    take only the batch lock and never wait on a requirement/delivery
+    row lock afterwards, so no lock cycle is introduced. Callers must
+    already be inside ``tenant_context`` (a transaction); on SQLite the
+    lock is a no-op. The returned instance is re-fetched under lock, so
+    commodity/unit/status values are current.
+    """
+    batch = (
+        AggregationBatch.objects.select_for_update()
+        .filter(organisation_id=org_id, pk=batch_id)
+        .first()
+    )
+    if batch is None:
+        raise Http404("Aggregation batch not found in this organisation.")
+    return batch
+
+
 def _resolve_active_commodity(commodity_id):
     commodity = Commodity.objects.filter(pk=commodity_id, is_active=True).first()
     if commodity is None:
@@ -202,7 +228,12 @@ def get_batch(user, organisation_id, batch_id):
 def update_batch(user, organisation_id, batch_id, data):
     require_permission(user, organisation_id, MANAGE)
     with tenant_context(organisation_id, user.pk, user.email):
-        batch = _get_batch(organisation_id, batch_id)
+        # Lock the batch row first, only then check references / change
+        # commodity/unit: a concurrent collection/delivery creation
+        # either holds this lock first (its reference is then visible to
+        # the reference check below) or waits and validates against the
+        # updated batch. See _lock_batch.
+        batch = _lock_batch(organisation_id, batch_id)
         if batch.status in (BatchStatus.CLOSED, BatchStatus.CANCELLED):
             raise ValidationError({"detail": "This batch can no longer be modified."})
         if "reference" in data and data["reference"] != batch.reference:
@@ -220,18 +251,14 @@ def update_batch(user, organisation_id, batch_id, data):
         changing = {}
         if "commodity_id" in data and str(data["commodity_id"]) != str(batch.commodity_id):
             changing["commodity_id"] = (
-                "Commodity cannot be changed once collections "
-                "or deliveries reference this batch."
+                "Commodity cannot be changed once collections or deliveries reference this batch."
             )
         if "unit_id" in data and str(data["unit_id"]) != str(batch.unit_id):
             changing["unit_id"] = (
-                "Unit cannot be changed once collections "
-                "or deliveries reference this batch."
+                "Unit cannot be changed once collections or deliveries reference this batch."
             )
         if changing and (
-            CollectionRecord.objects.filter(
-                organisation_id=organisation_id, batch=batch
-            ).exists()
+            CollectionRecord.objects.filter(organisation_id=organisation_id, batch=batch).exists()
             or DeliveryRecord.objects.filter(
                 organisation_id=organisation_id, aggregation_batch=batch
             ).exists()
@@ -262,7 +289,7 @@ def update_batch(user, organisation_id, batch_id, data):
 def transition_batch(user, organisation_id, batch_id, new_status):
     require_permission(user, organisation_id, MANAGE)
     with tenant_context(organisation_id, user.pk, user.email):
-        batch = _get_batch(organisation_id, batch_id)
+        batch = _lock_batch(organisation_id, batch_id)
         allowed = BATCH_TRANSITIONS.get(batch.status, set())
         if new_status not in allowed:
             raise ValidationError(
@@ -295,7 +322,10 @@ def list_collections(user, organisation_id, batch_id):
 def create_collection(user, organisation_id, batch_id, data):
     require_permission(user, organisation_id, MANAGE)
     with tenant_context(organisation_id, user.pk, user.email):
-        batch = _get_batch(organisation_id, batch_id)
+        # Same batch-row lock as update_batch (see _lock_batch): acquired
+        # before reading batch commodity/unit/status and before creating
+        # the reference, inside this transaction.
+        batch = _lock_batch(organisation_id, batch_id)
         if batch.status != BatchStatus.OPEN:
             raise ValidationError(
                 {"detail": "Collections can only be recorded against open batches."}
