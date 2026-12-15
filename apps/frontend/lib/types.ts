@@ -234,3 +234,191 @@ export interface ProductionRecordInput {
 export interface FieldErrors {
   [field: string]: string[];
 }
+
+// --- Phase 3: procurement & aggregation ---
+
+export interface RequirementLine {
+  id: string;
+  requirement_id: string;
+  commodity_id: string;
+  commodity_name: string | null;
+  commodity_code: string | null;
+  grade_id: string | null;
+  grade_name: string | null;
+  quantity_required: string;
+  quantity_delivered: string;
+  quantity_remaining: string;
+  unit_id: string;
+  unit_code: string | null;
+}
+
+export interface ProcurementRequirement {
+  id: string;
+  organisation_id: string;
+  reference: string;
+  title: string;
+  description: string;
+  required_by_date: string | null;
+  delivery_location: string;
+  delivery_district: string;
+  target_price_per_unit: string | null;
+  target_currency: string;
+  status: string;
+  notes: string;
+  created_at: string | null;
+  updated_at: string | null;
+  lines: RequirementLine[];
+}
+
+export interface RequirementLineInput {
+  commodity_id: string;
+  grade_id?: string | null;
+  quantity_required: string;
+  unit_id: string;
+}
+
+export interface ProcurementRequirementInput {
+  title: string;
+  description?: string;
+  required_by_date?: string | null;
+  delivery_location?: string;
+  delivery_district?: string;
+  target_price_per_unit?: string | null;
+  target_currency?: string;
+  notes?: string;
+  lines: RequirementLineInput[];
+}
+
+export interface SourcingRecord {
+  id: string;
+  organisation_id: string;
+  requirement_id: string;
+  requirement_line_id: string;
+  producer_id: string;
+  producer_name: string | null;
+  production_location_id: string | null;
+  production_location_name: string | null;
+  quantity: string;
+  unit_id: string;
+  unit_code: string | null;
+  grade_id: string | null;
+  grade_name: string | null;
+  sourced_date: string | null;
+  status: string;
+  notes: string;
+  recorded_by_email: string | null;
+  created_at: string | null;
+}
+
+export interface SourcingRecordInput {
+  requirement_line_id: string;
+  producer_id: string;
+  production_location_id?: string | null;
+  quantity: string;
+  unit_id: string;
+  grade_id?: string | null;
+  sourced_date: string;
+  status?: string;
+  notes?: string;
+}
+
+export interface DeliveryRecord {
+  id: string;
+  organisation_id: string;
+  requirement_id: string;
+  requirement_line_id: string;
+  aggregation_batch_id: string | null;
+  aggregation_batch_reference: string | null;
+  quantity: string;
+  unit_id: string;
+  unit_code: string | null;
+  grade_id: string | null;
+  grade_name: string | null;
+  delivery_date: string | null;
+  delivery_location: string;
+  outcome: string;
+  notes: string;
+  recorded_by_email: string | null;
+  created_at: string | null;
+}
+
+export interface DeliveryRecordInput {
+  requirement_line_id: string;
+  aggregation_batch_id?: string | null;
+  quantity: string;
+  unit_id: string;
+  grade_id?: string | null;
+  delivery_date: string;
+  delivery_location?: string;
+  outcome?: string;
+  notes?: string;
+}
+
+export interface AggregationBatch {
+  id: string;
+  organisation_id: string;
+  reference: string;
+  title: string;
+  description: string;
+  commodity_id: string;
+  commodity_name: string | null;
+  commodity_code: string | null;
+  unit_id: string;
+  unit_code: string | null;
+  grade_id: string | null;
+  grade_name: string | null;
+  target_quantity: string | null;
+  quantity_collected: string;
+  collection_location: string;
+  planned_date: string | null;
+  status: string;
+  notes: string;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface AggregationBatchInput {
+  title: string;
+  description?: string;
+  commodity_id: string;
+  unit_id: string;
+  grade_id?: string | null;
+  target_quantity?: string | null;
+  collection_location?: string;
+  planned_date?: string | null;
+  notes?: string;
+}
+
+export interface CollectionRecord {
+  id: string;
+  organisation_id: string;
+  batch_id: string;
+  producer_id: string;
+  producer_name: string | null;
+  production_location_id: string | null;
+  production_location_name: string | null;
+  commodity_id: string;
+  commodity_name: string | null;
+  quantity: string;
+  unit_id: string;
+  unit_code: string | null;
+  grade_id: string | null;
+  grade_name: string | null;
+  collection_date: string | null;
+  outcome: string;
+  notes: string;
+  recorded_by_email: string | null;
+  created_at: string | null;
+}
+
+export interface CollectionRecordInput {
+  producer_id: string;
+  production_location_id?: string | null;
+  commodity_id?: string | null;
+  quantity: string;
+  unit_id: string;
+  grade_id?: string | null;
+  collection_date: string;
+  outcome?: string;
+  notes?: string;
+}
