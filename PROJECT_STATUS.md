@@ -111,3 +111,13 @@ Local verification: PostgreSQL pytest as `agriflow_app` (RUN_RLS_TESTS=1) 56 pas
 | Phase 3 PR | Open, unmerged | PR #5 `feat/phase3-procurement-aggregation` pushed for re-review/CI; Phase 4 not started |
 
 Local verification: PostgreSQL pytest as `agriflow_app` (RUN_RLS_TESTS=1) 59 passed (targeted batch-concurrency + RLS subset: 7 passed); SQLite 41 passed/18 skipped; frontend ESLint/TypeScript/Vitest 31/build pass; `docker compose config -q` pass. See `docs/development/PHASE3-IMPLEMENTATION-REPORT.md` section 8.
+
+## Phase 3 deterministic lock-wait evidence + service recovery (2026-12-15)
+
+| Area | Status | Notes |
+|---|---|---|
+| Local preview recovery | Verified (local) | Frontend 3001 500 root cause: stale `next start` manifests after `.next` rebuild (`MODULE_NOT_FOUND ./956.js`); clean build + restart on 3001 → 200. Backend 8001 health 200 (restarted on current HEAD, PostgreSQL as `agriflow_app`). PG/Redis containers untouched, healthy |
+| Deterministic PostgreSQL lock-wait tests | Tested and verified (PostgreSQL, local) | Sleep-based blocking check replaced with `pg_backend_pid()` + `pg_blocking_pids()`/`pg_locks` observation; both orderings for collections and deliveries via actual services (4 tests, executed not skipped) |
+| Phase 3 PR | Open, unmerged | PR #5 pushed for re-review/CI; Phase 4 not started |
+
+Local verification: PostgreSQL pytest as `agriflow_app` (RUN_RLS_TESTS=1) 60 passed (concurrency file alone: 4 passed); SQLite 41 passed/19 skipped; frontend ESLint/TypeScript/Vitest 31/build pass; `docker compose config -q` pass; backend health 200; frontend 3001 → 200. See `docs/development/PHASE3-IMPLEMENTATION-REPORT.md` section 9.

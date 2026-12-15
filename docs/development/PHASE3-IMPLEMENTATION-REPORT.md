@@ -434,3 +434,99 @@ owner; tenant tables/policies untouched; production role unaffected).
   a development fallback only, so correctness evidence is
   PostgreSQL-only, by design.
 - All previously documented Phase 3 limitations remain (section 5).
+
+## 9. Deterministic lock-wait concurrency evidence + local service recovery (2026-12-15)
+
+### Backend/frontend startup error: root cause and resolution
+
+Diagnosis (actual server log, not assumption): the backend preview on
+8001 was healthy (`GET /api/v1/health/` → 200). The visible startup
+error was the frontend preview on 3001 returning HTTP 500 (empty body)
+on every route. Its log showed
+`Error: Cannot find module './956.js'` from `.next/server/webpack-runtime.js`:
+the long-running `next start` process (started 20:14) was serving from
+in-memory manifests after `.next` had been overwritten by a later
+verification build (21:14/21:53), leaving a mixed, inconsistent build
+directory. Resolution: stopped only the AgriFlow frontend preview
+process, ran a clean production build, and restarted the preview on
+the same port 3001 — `/` and `/login` then returned 200. The backend
+preview was also restarted on the same port 8001 (venv
+`manage.py runserver 127.0.0.1:8001 --noreload`) with the existing
+local PostgreSQL environment as `agriflow_app`, so it serves current
+HEAD against PostgreSQL (not SQLite). PostgreSQL and Redis containers
+were already healthy and were not recreated.
+
+### Services started/verified and credentials handling
+
+- `agriflow-db-1` (PostgreSQL 16, host 5440) healthy; `agriflow-redis-1`
+  healthy (`redis-cli ping` → PONG, `pg_isready` accepting).
+- Django check 0 issues and `migrate --check` clean against PostgreSQL
+  as `agriflow_app`; live connection confirmed `current_user =
+  agriflow_app`, database `agriflow`; `agriflow_app` has
+  `rolbypassrls = f` (NOBYPASSRLS). Owner role used only for migrations.
+- Backend health endpoint 200; frontend preview 3001 → 200 after restart.
+- No `.env` file exists locally (only `.env.example`); credentials
+  already configured via Compose defaults were reused as-is. No values
+  are recorded here, none were invented or rotated, and no credential
+  variable was missing.
+- Ports 3000/8000/5432 (unrelated projects) untouched.
+
+### Improved lock-wait observation (test harness only)
+
+Previously the concurrency tests proved blocking only by sleeping
+750 ms and checking the contender thread was alive. The harness now
+records each thread's `pg_backend_pid()` on its independent connection
+and, from a monitoring connection, polls PostgreSQL lock state until
+`pg_blocking_pids(contender_pid)` contains the holder pid
+(corroborated each poll by `pg_locks`: contender holding an ungranted
+tuple lock on the aggregation-batch relation while the holder holds a
+granted tuple lock on the same relation). The holder is released only
+after that database-level evidence; on a bounded 15 s deadline the
+test fails explicitly with the last observed state. No production code
+was changed by this remediation.
+
+### Both transaction orderings (4 tests)
+
+In `tests/security/test_phase3_batch_concurrency.py`:
+
+1. `test_batch_mutation_vs_collection_creation` — mutation wins;
+   blocked `create_collection()` re-validates and is rejected.
+2. `test_collection_first_blocks_batch_mutation` — the actual
+   `create_collection()` service runs inside an outer tenant
+   transaction kept open (service `tenant_context` nested as
+   savepoints); the batch mutation contender is observed blocked by
+   the holder's pid, then rejected after release because the
+   collection references the batch; exactly one consistent collection.
+3. `test_batch_mutation_vs_delivery_creation` — mutation wins;
+   blocked `create_delivery()` re-validates and is rejected.
+4. `test_delivery_first_blocks_batch_mutation` — the actual
+   `create_delivery()` service runs inside an outer tenant transaction
+   kept open (requirement lock → batch lock → delivery, nested);
+   the batch mutation contender is observed blocked by the holder,
+   then rejected after release because the delivery references the
+   batch; the persisted delivery matches the batch commodity/unit.
+
+Lock order, tenant scoping, RLS, over-fulfilment and audit behaviour
+are preserved. No production defect was exposed, so no production
+locking logic changed.
+
+### Verification actually executed (local, 2026-12-15)
+
+- Ruff: pass. Django check: 0 issues. `makemigrations --check --dry-run`:
+  no changes.
+- SQLite pytest: **41 passed, 19 skipped in 50.05s** (the 4 concurrency
+  tests and RLS tests skip on SQLite, as designed).
+- PostgreSQL targeted concurrency file as `agriflow_app`,
+  `RUN_RLS_TESTS=1`: **4 passed in 9.79s** (executed, not skipped).
+- PostgreSQL full suite as `agriflow_app`, `RUN_RLS_TESTS=1`:
+  **60 passed in 95.52s**.
+- Frontend: ESLint pass; TypeScript pass; Vitest **31 passed (7 files)**;
+  production build pass.
+- `docker compose config -q` from repo root: pass (exit 0). Backend
+  health 200; frontend preview 3001 → 200; PG/Redis healthy.
+- Browser click-through/visual QA was not performed; no browser QA claimed.
+
+### Remaining limitations
+
+- Concurrency/RLS evidence remains PostgreSQL-only by design (SQLite
+  locking is a no-op). All prior Phase 3 limitations remain (section 5).
