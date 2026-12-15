@@ -75,3 +75,49 @@ Internal handoff: `docs/development/handoffs/PHASE2-CONTINUITY-HANDOFF.md`.
 | PR #4 | Open, unmerged | Awaiting independent re-review and CI on the remediation head; Phase 3 not started |
 
 Local verification: PostgreSQL pytest as `agriflow_app` 42 passed; SQLite 31 passed/11 skipped; frontend lint/TypeScript/Vitest 28/build pass.
+
+## Phase 3 procurement & aggregation update (2026-12-15)
+
+| Area | Status | Notes |
+|---|---|---|
+| Procurement requirements, lines, sourcing, deliveries | Tested and verified (local) | `procurement` app; derived fulfilment from received deliveries; no over-fulfilment; sourcing is progress traceability, not purchase/settlement. ADR-0013 |
+| Aggregation batches and collections | Tested and verified (local) | `aggregation` app; accepted collections totalled; batch commodity/unit rules enforced |
+| RBAC (`procurement.*`, `aggregation.*`) | Tested and verified (local) | Catalogue + backfill migration; finance officer has neither; deny-by-default preserved |
+| Tenant isolation / RLS | Tested and verified (local) | ENABLE+FORCE RLS on 6 new tables; PostgreSQL suite as `agriflow_app` (RUN_RLS_TESTS=1): 50 passed; SQLite: 36 passed/14 skipped |
+| Frontend workflows | Implemented; unit-tested | `/app/procurement`, `/app/procurement/[id]`, `/app/aggregation`, `/app/aggregation/[id]`; ESLint/TypeScript/Vitest 31/build pass. Interactive browser QA outstanding |
+| Marketplace, payments, inventory/warehousing, logistics, offline sync, analytics | Deferred | Later phases; requirements are organisation-private |
+| Phase 3 PR | Open, unmerged | PR #5 from `feat/phase3-procurement-aggregation`; CI runs on GitHub after push |
+
+Phase 3 report: `docs/development/PHASE3-IMPLEMENTATION-REPORT.md`.
+Internal handoff: `docs/development/handoffs/PHASE3-CONTINUITY-HANDOFF.md`.
+
+## Phase 3 PR #5 review remediation update (2026-12-15)
+
+| Area | Status | Notes |
+|---|---|---|
+| Delivery-correction status recomputation | Tested and verified (local) | Fulfilled requirements reopen when no received quantity remains; cancelled/expired preserved; derived states remain non-manual |
+| Concurrency-safe over-fulfilment | Tested and verified (PostgreSQL, local) | Parent requirement row locked with `select_for_update()` in delivery create/update, transitions and line addition; two-connection race test passes as `agriflow_app` |
+| Aggregation batch commodity/unit integrity | Tested and verified (local) | Changes rejected once collections or deliveries reference the batch; safe metadata updates preserved |
+| Phase 3 PR | Open, unmerged | PR #5 remediation head pushed for re-review; Phase 4 not started |
+
+Local verification: PostgreSQL pytest as `agriflow_app` (RUN_RLS_TESTS=1) 56 passed; SQLite 41 passed/15 skipped; frontend ESLint/TypeScript/Vitest 31/build pass. See `docs/development/PHASE3-IMPLEMENTATION-REPORT.md` section 7.
+
+## Phase 3 final batch-integrity concurrency remediation (2026-12-15)
+
+| Area | Status | Notes |
+|---|---|---|
+| Batch row-lock coordination | Tested and verified (PostgreSQL, local) | `update_batch`, `create_collection`, delivery create/update and batch transitions all lock the organisation-scoped batch row (`select_for_update()`) before reading/checking commodity/unit; lock order requirement → batch(es) sorted → delivery |
+| Batch-integrity concurrency tests | Tested and verified (PostgreSQL, local) | 3 new two-connection tests in `tests/security/test_phase3_batch_concurrency.py`: mutation vs collection, collection-first blocks mutation, mutation vs delivery |
+| Phase 3 PR | Open, unmerged | PR #5 `feat/phase3-procurement-aggregation` pushed for re-review/CI; Phase 4 not started |
+
+Local verification: PostgreSQL pytest as `agriflow_app` (RUN_RLS_TESTS=1) 59 passed (targeted batch-concurrency + RLS subset: 7 passed); SQLite 41 passed/18 skipped; frontend ESLint/TypeScript/Vitest 31/build pass; `docker compose config -q` pass. See `docs/development/PHASE3-IMPLEMENTATION-REPORT.md` section 8.
+
+## Phase 3 deterministic lock-wait evidence + service recovery (2026-12-15)
+
+| Area | Status | Notes |
+|---|---|---|
+| Local preview recovery | Verified (local) | Frontend 3001 500 root cause: stale `next start` manifests after `.next` rebuild (`MODULE_NOT_FOUND ./956.js`); clean build + restart on 3001 → 200. Backend 8001 health 200 (restarted on current HEAD, PostgreSQL as `agriflow_app`). PG/Redis containers untouched, healthy |
+| Deterministic PostgreSQL lock-wait tests | Tested and verified (PostgreSQL, local) | Sleep-based blocking check replaced with `pg_backend_pid()` and `pg_blocking_pids()` as primary lock-wait proof, with `pg_locks` tuple inspection as fallback; both orderings for collections and deliveries via actual services (4 tests, executed not skipped) |
+| Phase 3 PR | Open, unmerged | PR #5 pushed for re-review/CI; Phase 4 not started |
+
+Local verification: PostgreSQL pytest as `agriflow_app` (RUN_RLS_TESTS=1) 60 passed (concurrency file alone: 4 passed); SQLite 41 passed/19 skipped; frontend ESLint/TypeScript/Vitest 31/build pass; `docker compose config -q` pass; backend health 200; frontend 3001 → 200. See `docs/development/PHASE3-IMPLEMENTATION-REPORT.md` section 9.

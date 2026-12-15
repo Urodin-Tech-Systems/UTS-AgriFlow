@@ -42,3 +42,23 @@ erDiagram
 ```
 
 Full entity/attribute detail: `DOMAIN-MODEL.md`. Phase 1 implements identity/organisation/subscription foundations + RLS; business entities land per phase with migrations and tenant-isolation tests.
+
+## Phase 3 implemented entities (ADR-0013)
+
+```mermaid
+erDiagram
+    ORGANISATION ||--o{ PROCUREMENT_REQUIREMENT : owns
+    PROCUREMENT_REQUIREMENT ||--o{ REQUIREMENT_LINE : contains
+    COMMODITY ||--o{ REQUIREMENT_LINE : referenced_by
+    REQUIREMENT_LINE ||--o{ SOURCING_RECORD : tracked_by
+    REQUIREMENT_LINE ||--o{ DELIVERY_RECORD : fulfilled_by
+    PRODUCER ||--o{ SOURCING_RECORD : sourced_from
+    PRODUCTION_LOCATION ||--o{ SOURCING_RECORD : at
+    ORGANISATION ||--o{ AGGREGATION_BATCH : owns
+    AGGREGATION_BATCH ||--o{ COLLECTION_RECORD : collects
+    AGGREGATION_BATCH ||--o{ DELIVERY_RECORD : linked_from
+    PRODUCER ||--o{ COLLECTION_RECORD : collected_from
+    PRODUCTION_LOCATION ||--o{ COLLECTION_RECORD : at
+```
+
+Procurement/aggregation tables are tenant-owned under ENABLE+FORCE RLS. `DeliveryRecord` and `CollectionRecord` are traceability records; they do not create inventory or financial entries in Phase 3.

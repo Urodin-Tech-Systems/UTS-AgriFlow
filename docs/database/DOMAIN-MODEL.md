@@ -51,3 +51,16 @@ Rule: backend entitlement check on every module API; deactivation sets state, re
 4. Every tenant query passes membership + entitlement + RLS checks; public marketplace reads only Published, visibility-permitted records and synthetic-safe fields.
 
 See `ERD.md` for the Mermaid diagram.
+
+## Procurement & aggregation — implemented foundation (Phase 3, ADR-0013)
+
+Implemented entities (all organisation-owned, tenant-scoped, FORCE RLS):
+
+- `ProcurementRequirement` (`REQ-####` per-organisation reference, title, required-by date, delivery location/district, optional target price+currency, notes, status draft/open/partially_fulfilled/fulfilled/cancelled/expired). Partially/fulfilled are derived from received deliveries.
+- `RequirementLine` (requirement, global commodity, optional grade, quantity_required Decimal, unit). Line unit is fixed for all dependent records.
+- `SourcingRecord` (line, producer, optional production location, quantity/unit/grade, sourced date, status planned/committed/received/cancelled, recorded-by). Progress traceability only — not a purchase.
+- `DeliveryRecord` (line, optional aggregation batch, quantity/unit/grade, delivery date/location, outcome received/rejected, recorded-by). Accepted deliveries cannot over-fulfil a line; no inventory/financial records are created.
+- `AggregationBatch` (`AGG-####`, title, commodity, unit, optional grade, optional target quantity, collection location, planned date, status planned/open/closed/cancelled).
+- `CollectionRecord` (batch, producer, optional location, commodity, quantity/unit/grade, collection date, outcome accepted/rejected, recorded-by). `quantity_collected` counts accepted outcomes only.
+
+Validation invariants: producer must be linked to the commodity (`ProducerCommodity`); location must belong to the producer; delivery↔batch commodity must match the line commodity; quantities positive Decimals via serializer, service and DB check constraints. The broader `ProcurementCampaign`/`PurchaseOrder`/`AggregationLot` concepts above remain later-phase design. See `docs/development/PHASE3-IMPLEMENTATION-REPORT.md`.
