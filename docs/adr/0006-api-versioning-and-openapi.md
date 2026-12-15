@@ -1,4 +1,4 @@
 # ADR-0006 API versioning & OpenAPI
-- Status: **Proposed** (URL-prefix detail) · Date: 2026-12-14
-## Decision (proposed)
-`/api/v1/...` URL prefix (skeleton already exposes `/api/v1/health/`), drf-spectacular OpenAPI at `/api/schema/` + Swagger at `/api/docs/`; additive-only changes within a version; breaking change ⇒ new version + deprecation window. Alternative considered: media-type versioning (rejected for mobile/PWA simplicity unless Q3 decides otherwise).
+- Status: **Accepted** (Q3 approved 2026-12-14) · Date: 2026-12-14, updated 2026-12-15
+## Decision
+URL-based versioning with base path `/api/v1/` for all domain APIs. OpenAPI (drf-spectacular) served at `/api/v1/schema/` and Swagger UI at `/api/v1/docs/`. Additive changes within a version; a new `/api/v2/` only for genuine breaking changes.

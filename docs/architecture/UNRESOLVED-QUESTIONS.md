@@ -2,6 +2,8 @@
 
 Phase 0 records these rather than inventing answers (AGENTS.md). Status: **Open** until owner/ADR approval.
 
+**Closed 2026-12-14 (owner-approved):** Q1 (Django sessions, HttpOnly+CSRF, OIDC-ready — ADR-0003/0005), Q2 (transaction-local `set_config`, owner/app roles, FORCE RLS — ADR-0004), Q3 (URL `/api/v1/` + OpenAPI — ADR-0006), Q11 (proprietary, no OSS licence, repo stays public — ADR-0011). Rows below retained for history; Q4–Q10/Q12–Q14 remain open.
+
 | # | Question | Why it matters | Phase gate |
 |---|---|---|---|
 | Q1 | Auth mechanism: Django sessions+DRF SessionAuth (foundation default in code) vs JWT/OIDC? MFA provider? | §4.1/§20.1 require secure short-lived credentials, revocation, optional MFA | Phase 1 ADR-0005 approval |
