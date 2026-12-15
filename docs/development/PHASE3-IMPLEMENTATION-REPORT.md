@@ -477,10 +477,12 @@ Previously the concurrency tests proved blocking only by sleeping
 750 ms and checking the contender thread was alive. The harness now
 records each thread's `pg_backend_pid()` on its independent connection
 and, from a monitoring connection, polls PostgreSQL lock state until
-`pg_blocking_pids(contender_pid)` contains the holder pid
-(corroborated each poll by `pg_locks`: contender holding an ungranted
-tuple lock on the aggregation-batch relation while the holder holds a
-granted tuple lock on the same relation). The holder is released only
+`pg_blocking_pids(contender_pid)` contains the holder pid. This is the
+primary and sufficient proof of blocking. If the blocker list does not
+identify the holder, the helper falls back to inspecting `pg_locks` for
+the contender ungranted tuple lock and the holder granted tuple lock on
+the aggregation-batch relation; this is a fallback, not corroboration
+performed on every successful poll. The holder is released only
 after that database-level evidence; on a bounded 15 s deadline the
 test fails explicitly with the last observed state. No production code
 was changed by this remediation.

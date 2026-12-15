@@ -4,9 +4,9 @@ Authoritative only against PostgreSQL as agriflow_app with RUN_RLS_TESTS=1.
 Independent connections/threads race on the aggregation-batch row lock.
 Blocking is NOT inferred from a sleep: each thread records its own
 pg_backend_pid(), and a monitoring connection polls PostgreSQL's own
-lock-wait state (pg_blocking_pids(), corroborated by pg_locks tuple-lock
-grants) until the contender backend is observed blocked by the holder
-backend — with a bounded deadline that fails explicitly if the wait is
+lock-wait state: pg_blocking_pids() is the primary proof; pg_locks tuple
+lock inspection is a fallback diagnostic. The contender backend is
+observed blocked by the holder backend, with a bounded deadline that fails explicitly if the wait
 never observed. Only then is the holder released. Both transaction
 orderings are covered for collections and for procurement deliveries:
 mutation-first (reference creation must re-validate and be rejected)
@@ -129,7 +129,8 @@ def _assert_blocked_by(contender_pid, holder_pid, timeout=15):
     """Fail unless PostgreSQL itself reports contender blocked by holder.
 
     Primary evidence: pg_blocking_pids(contender_pid) contains holder_pid.
-    Corroboration/fallback (same polls): the contender backend holds an
+    Fallback diagnostic, used only when the primary blocker list does not
+    identify the holder: the contender backend holds an
     UNGRANTED tuple lock on the aggregation-batch relation while the
     holder backend holds a GRANTED tuple lock on that same relation.
     Polling is observation only — it never substitutes for the lock wait;
