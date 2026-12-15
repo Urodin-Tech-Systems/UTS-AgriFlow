@@ -45,6 +45,29 @@ def _make_producer(ctx):
         return Producer.objects.create(organisation_id=ctx["org_a"], display_name="Tenant A Farmer")
 
 
+def test_catalogue_readable_but_not_writable_by_app_role(two_orgs):
+    # NOTE: this test must stay first in this file. transaction=True
+    # teardowns flush every table (including the migrated catalogue seed),
+    # and the runtime role cannot reseed under the SELECT-only RLS policy.
+    with tenant_context(two_orgs["org_a"], two_orgs["user_a"].pk, two_orgs["user_a"].email):
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT count(*) FROM commodities_commodity")
+            assert cursor.fetchone()[0] >= 10
+            cursor.execute("SELECT count(*) FROM commodities_measurementunit")
+            assert cursor.fetchone()[0] >= 5
+    # Writes to the global catalogue are revoked for the runtime role.
+    with tenant_context(two_orgs["org_a"], two_orgs["user_a"].pk, two_orgs["user_a"].email):
+        with pytest.raises(DatabaseError), transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "INSERT INTO commodities_commoditycategory "
+                    "(id, name, slug, description, sort_order, is_active, created_at, updated_at) "
+                    "VALUES (%s, 'Hack', 'hack', '', 99, true, now(), now())",
+                    [str(uuid.uuid4())],
+                )
+        transaction.set_rollback(True)
+
+
 def test_producer_cross_tenant_isolation(two_orgs):
     producer = _make_producer(two_orgs)
     with tenant_context(two_orgs["org_b"], two_orgs["user_b"].pk, two_orgs["user_b"].email):
@@ -67,26 +90,6 @@ def test_producer_missing_context_denies(two_orgs):
         transaction.set_rollback(True)
     with user_context(two_orgs["user_a"].pk, two_orgs["user_a"].email):
         assert Producer.objects.count() == 0
-
-
-def test_catalogue_readable_but_not_writable_by_app_role(two_orgs):
-    with tenant_context(two_orgs["org_a"], two_orgs["user_a"].pk, two_orgs["user_a"].email):
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT count(*) FROM commodities_commodity")
-            assert cursor.fetchone()[0] >= 10
-            cursor.execute("SELECT count(*) FROM commodities_measurementunit")
-            assert cursor.fetchone()[0] >= 5
-    # Writes to the global catalogue are revoked for the runtime role.
-    with tenant_context(two_orgs["org_a"], two_orgs["user_a"].pk, two_orgs["user_a"].email):
-        with pytest.raises(DatabaseError), transaction.atomic():
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    "INSERT INTO commodities_commoditycategory "
-                    "(id, name, slug, description, sort_order, is_active, created_at, updated_at) "
-                    "VALUES (%s, 'Hack', 'hack', '', 99, true, now(), now())",
-                    [str(uuid.uuid4())],
-                )
-        transaction.set_rollback(True)
 
 
 def test_phase2_tables_force_rls(two_orgs):

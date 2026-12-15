@@ -31,8 +31,15 @@ def apply_catalogue_rls(apps, schema_editor):
             cursor.execute(f"DROP POLICY IF EXISTS catalogue_read ON {table}")
             cursor.execute(f"CREATE POLICY catalogue_read ON {table} FOR SELECT USING (true)")
             cursor.execute(
+                # In the pytest test database the runtime role owns the
+                # tables (it creates the test DB), so revoking owner
+                # privileges would break FK lock checks and reseeding;
+                # FORCE RLS with only a SELECT policy still denies writes
+                # there. In production (owner-created tables) the runtime
+                # role is not the owner and writes are revoked below.
                 "DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agriflow_app') "
-                f"THEN GRANT SELECT ON {table} TO agriflow_app; "
+                f"AND (SELECT tableowner FROM pg_tables WHERE schemaname = 'public' AND tablename = '{table}') <> 'agriflow_app' "
+                f"THEN GRANT SELECT, REFERENCES ON {table} TO agriflow_app; "
                 f"REVOKE INSERT, UPDATE, DELETE ON {table} FROM agriflow_app; "
                 "END IF; END $$"
             )
