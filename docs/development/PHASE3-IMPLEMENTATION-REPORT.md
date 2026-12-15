@@ -532,3 +532,11 @@ locking logic changed.
 
 - Concurrency/RLS evidence remains PostgreSQL-only by design (SQLite
   locking is a no-op). All prior Phase 3 limitations remain (section 5).
+## 10. Merge closeout and browser smoke QA (2026-12-15)
+
+- PR #5 merged into `main` with a regular merge commit: `2ef7b846e013789361993dd2a3be6f6b8f76164a` (merge of reviewed head `54222b7c90225457aa4b1cc8c41c087dcfebf791`). GitHub Actions passed on the final head: backend, frontend and compose-config; the preceding CI run on the same head also passed all three jobs.
+- The local repository was switched to `main`, fetched and fast-forward checked. Local `main` is clean and matches `origin/main` at `2ef7b84`; the merged feature branch was automatically removed remotely.
+- Local preview remains available: frontend `http://localhost:3001` and backend `http://localhost:8001`; both returned HTTP 200. PostgreSQL/Redis and unrelated services were left untouched.
+- Browser visual smoke checks were performed with Chrome against the running preview: landing, sign-in, registration and password-reset pages at desktop size; sign-in at a true 390×844 mobile viewport. Responsive layout was checked at widths 320, 360, 390, 768, 1024 and 1440 CSS pixels; document width matched viewport width at every size (no horizontal overflow). Form inspection found associated labels for all sign-in and registration inputs, a named password-visibility control, one page `main` landmark and a primary page heading.
+- Unauthenticated visits to `/app/procurement` and `/app/aggregation` correctly redirected to sign-in. Authenticated, interactive click-through of procurement and aggregation workflows was **not** performed because no disposable QA account/organisation was provisioned. These screenshots and checks are a public/auth-shell smoke test, not full browser E2E or a complete accessibility audit.
+- Phase 3 is merged and implementation/CI review is closed. Before Phase 4 BUILD work, complete authenticated browser QA of the procurement and aggregation screens and their key create/update/transition flows using a disposable local QA organisation; remove its test data afterwards. Do not represent the current smoke checks as full workflow verification.
