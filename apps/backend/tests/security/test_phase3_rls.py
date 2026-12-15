@@ -107,6 +107,16 @@ def test_phase3_cross_tenant_isolation(two_orgs):
 def test_phase3_missing_context_denies(two_orgs):
     _seed_org_a(two_orgs)
     with transaction.atomic():
+        # Plain django_db wraps the test in one rollback transaction, so the
+        # transaction-local tenant setting from seeding is still visible.
+        # Clear it explicitly to establish the missing-context condition
+        # (in production each request transaction ends and the setting dies).
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT set_config('app.current_org', '', true), "
+                "set_config('app.current_user', '', true), "
+                "set_config('app.current_email', '', true)"
+            )
         assert ProcurementRequirement.objects.count() == 0
         assert RequirementLine.objects.count() == 0
         assert AggregationBatch.objects.count() == 0
