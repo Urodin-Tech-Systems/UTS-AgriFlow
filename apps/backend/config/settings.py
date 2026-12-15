@@ -1,10 +1,11 @@
-"""AgriFlow settings.
+"""AgriFlow settings (Phase 1: identity, organisations, RLS tenancy).
 
-Phase 0 foundation only: identity/tenancy/RLS are Phase 1 (ADR 0003/0004).
 Database: PostgreSQL via POSTGRES_* env (docker-compose) or DATABASE_URL.
-When neither is set (host-only smoke tests), SQLite is used so unit tests
-and `manage.py check` run without Docker; CI always tests PostgreSQL.
+Run migrations as ``agriflow_owner`` and runtime/tests as ``agriflow_app``
+(NOBYPASSRLS) — see ADR-0004. SQLite remains only as a lightweight local
+fallback; RLS tests require PostgreSQL (RUN_RLS_TESTS=1).
 """
+
 import os
 from pathlib import Path
 
@@ -27,6 +28,8 @@ INSTALLED_APPS = [
     "drf_spectacular",
     "corsheaders",
     "core",
+    "identity",
+    "organizations",
 ]
 
 MIDDLEWARE = [
@@ -36,6 +39,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "core.middleware.TenantResolutionMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
 ]
 
@@ -118,6 +122,24 @@ SPECTACULAR_SETTINGS = {"TITLE": "UTS AgriFlow API", "VERSION": "0.1.0"}
 CORS_ALLOWED_ORIGINS = [
     o for o in os.environ.get("CORS_ALLOWED_ORIGINS", "http://localhost:3000").split(",") if o
 ]
+CORS_ALLOW_CREDENTIALS = True
+CSRF_TRUSTED_ORIGINS = [o for o in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",") if o]
+
+AUTH_USER_MODEL = "identity.User"
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = os.environ.get("SESSION_COOKIE_SAMESITE", "Lax")
+SESSION_COOKIE_SECURE = os.environ.get("SESSION_COOKIE_SECURE", "false").lower() in {
+    "1",
+    "true",
+    "yes",
+}
+CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
+SESSION_COOKIE_AGE = 60 * 60 * 24 * 7
+SESSION_SAVE_EVERY_REQUEST = False
+
+EMAIL_BACKEND = os.environ.get("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "AgriFlow <no-reply@localhost>")
+FRONTEND_BASE_URL = os.environ.get("FRONTEND_BASE_URL", "http://localhost:3000")
 
 CELERY_BROKER_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 CELERY_RESULT_BACKEND = os.environ.get("REDIS_URL", "redis://localhost:6379/0")

@@ -6,10 +6,13 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-agriflow}
       POSTGRES_USER: ${POSTGRES_USER:-agriflow}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local-dev-only}
+      POSTGRES_OWNER_PASSWORD: ${POSTGRES_OWNER_PASSWORD:-change-me-owner-dev-only}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-change-me-app-dev-only}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - agriflow-postgres:/var/lib/postgresql/data
+      - ./infrastructure/docker/postgres/init-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-agriflow} -d $${POSTGRES_DB:-agriflow}"]
       interval: 5s
@@ -35,8 +38,10 @@ services:
       POSTGRES_HOST: db
       POSTGRES_PORT: "5432"
       POSTGRES_DB: ${POSTGRES_DB:-agriflow}
-      POSTGRES_USER: ${POSTGRES_USER:-agriflow}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local-dev-only}
+      POSTGRES_USER: ${POSTGRES_APP_USER:-agriflow_app}
+      POSTGRES_PASSWORD: ${POSTGRES_APP_PASSWORD:-change-me-app-dev-only}
+      POSTGRES_OWNER_USER: agriflow_owner
+      POSTGRES_OWNER_PASSWORD: ${POSTGRES_OWNER_PASSWORD:-change-me-owner-dev-only}
       REDIS_URL: redis://redis:6379/0
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-dev-only-insecure-change-me}
       DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
@@ -48,7 +53,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    command: ["sh", "-c", "python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:8000"]
+    command: ["sh", "-c", "POSTGRES_USER=$${POSTGRES_OWNER_USER} POSTGRES_PASSWORD=$${POSTGRES_OWNER_PASSWORD} python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:8000"]
   frontend:
     profiles: ["app"]
     build:

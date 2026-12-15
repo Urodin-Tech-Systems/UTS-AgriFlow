@@ -48,6 +48,8 @@ Development follows:
 
 See [AGENTS.md](AGENTS.md), [project status](PROJECT_STATUS.md), and [implementation log](IMPLEMENTATION_LOG.md).
 
+Phase 1 PR-A backend implementation report: [docs/development/PHASE1-PR-A-IMPLEMENTATION-REPORT.md](docs/development/PHASE1-PR-A-IMPLEMENTATION-REPORT.md).
+
 ## Getting started
 
 Phase 0 foundation is implemented on branch `feat/phase0-foundation`: minimal Django API skeleton (health + OpenAPI), minimal Next.js shell, Docker Compose (PostgreSQL/Redis, app services under the `app` profile), and GitHub Actions CI. No business modules are implemented yet.

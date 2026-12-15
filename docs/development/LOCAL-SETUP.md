@@ -10,6 +10,15 @@ Copy `.env.example` to `.env` (Compose) — placeholders only, synthetic data on
 ```bash
 docker compose up -d db redis
 docker compose ps   # wait for healthy
+# If host port 5432 is taken on this machine (unrelated uts-website-db-1),
+# start PostgreSQL on an alternate host port instead:
+#   $env:POSTGRES_HOST_PORT="5440"   # PowerShell
+#   export POSTGRES_HOST_PORT=5440   # bash
+# The container still listens on 5432 internally; only the host mapping changes.
+# First init also provisions DB roles agriflow_owner (migrations/DDL) and
+# agriflow_app (runtime, NOBYPASSRLS) - see infrastructure/docker/postgres/init-roles.sh
+# and ADR-0004. Dev passwords come from POSTGRES_OWNER_PASSWORD /
+# POSTGRES_APP_PASSWORD (see .env.example); never use them outside local dev.
 ```
 Without Docker (host-only smoke): backend falls back to SQLite and Celery eager mode — RLS/PostgreSQL behaviour is then NOT exercised; CI always runs PostgreSQL.
 
@@ -19,12 +28,12 @@ cd apps/backend
 python -m venv .venv
 # Windows: .venv\Scripts\activate   |  macOS/Linux: source .venv/bin/activate
 pip install -r requirements-dev.txt
-python manage.py migrate
-python manage.py runserver          # http://localhost:8000/health/ , /api/docs/
+python manage.py migrate          # run as agriflow_owner (see roles above)
+python manage.py runserver          # http://localhost:8000/health/ , /api/v1/docs/
 pytest -q                            # tests (SQLite fallback or POSTGRES_* env)
 ruff check .
 ```
-With Compose DB: set `POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_DB=agriflow POSTGRES_USER=agriflow POSTGRES_PASSWORD=<from .env>` (host perspective; inside Compose the hostname is `db`).
+With Compose DB (host perspective): set `POSTGRES_HOST=localhost POSTGRES_PORT=<POSTGRES_HOST_PORT, default 5432> POSTGRES_DB=agriflow POSTGRES_USER=agriflow_owner POSTGRES_PASSWORD=<owner password from .env>` for migrations, and `POSTGRES_USER=agriflow_app` + `RUN_RLS_TESTS=1` for the PostgreSQL test run. Inside Compose the hostname is `db`. RLS security tests (tests/security/test_rls.py) FAIL on SQLite when RUN_RLS_TESTS=1, and must run as agriflow_app (never superuser/owner).
 
 ## 4. Frontend
 ```bash
