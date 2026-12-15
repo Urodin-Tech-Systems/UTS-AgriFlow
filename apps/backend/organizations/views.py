@@ -82,7 +82,11 @@ def close_organisation(request, organisation_id):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def my_organisations(request):
-    return Response(services.list_user_organisations(request.user))
+    result = services.list_user_organisations(request.user)
+    active_id = request.session.get("active_org_id")
+    for entry in result:
+        entry["is_active"] = active_id is not None and entry["id"] == active_id
+    return Response(result)
 
 
 @extend_schema(request=SwitchOrganisationSerializer, responses={200: OpenApiTypes.OBJECT})

@@ -30,6 +30,8 @@ INSTALLED_APPS = [
     "core",
     "identity",
     "organizations",
+    "commodities",
+    "suppliers",
 ]
 
 MIDDLEWARE = [
