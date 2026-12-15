@@ -101,3 +101,13 @@ Internal handoff: `docs/development/handoffs/PHASE3-CONTINUITY-HANDOFF.md`.
 | Phase 3 PR | Open, unmerged | PR #5 remediation head pushed for re-review; Phase 4 not started |
 
 Local verification: PostgreSQL pytest as `agriflow_app` (RUN_RLS_TESTS=1) 56 passed; SQLite 41 passed/15 skipped; frontend ESLint/TypeScript/Vitest 31/build pass. See `docs/development/PHASE3-IMPLEMENTATION-REPORT.md` section 7.
+
+## Phase 3 final batch-integrity concurrency remediation (2026-12-15)
+
+| Area | Status | Notes |
+|---|---|---|
+| Batch row-lock coordination | Tested and verified (PostgreSQL, local) | `update_batch`, `create_collection`, delivery create/update and batch transitions all lock the organisation-scoped batch row (`select_for_update()`) before reading/checking commodity/unit; lock order requirement → batch(es) sorted → delivery |
+| Batch-integrity concurrency tests | Tested and verified (PostgreSQL, local) | 3 new two-connection tests in `tests/security/test_phase3_batch_concurrency.py`: mutation vs collection, collection-first blocks mutation, mutation vs delivery |
+| Phase 3 PR | Open, unmerged | PR #5 `feat/phase3-procurement-aggregation` pushed for re-review/CI; Phase 4 not started |
+
+Local verification: PostgreSQL pytest as `agriflow_app` (RUN_RLS_TESTS=1) 59 passed (targeted batch-concurrency + RLS subset: 7 passed); SQLite 41 passed/18 skipped; frontend ESLint/TypeScript/Vitest 31/build pass; `docker compose config -q` pass. See `docs/development/PHASE3-IMPLEMENTATION-REPORT.md` section 8.

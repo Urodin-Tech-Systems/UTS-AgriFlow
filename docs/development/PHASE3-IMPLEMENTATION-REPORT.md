@@ -327,3 +327,110 @@ work. Historical records are never rewritten.
   offline sync or analytics; sourcing is progress traceability, not
   purchase; deliveries and collections create no inventory or
   financial records.
+
+## 8. Final batch-integrity concurrency remediation (2026-12-15)
+
+### Gap identified
+
+Section 7 Finding 3 rejected batch commodity/unit changes when
+references already existed, but did not coordinate concurrently
+created references:
+
+- `aggregation.services.update_batch()` checked for existing
+  collection/delivery references and mutated commodity/unit without
+  holding a batch row lock.
+- `aggregation.services.create_collection()` read batch
+  commodity/unit/status and created a collection without a matching
+  batch lock.
+- Procurement delivery create/update validated the referenced batch
+  commodity/unit from an unlocked read, without a batch lock.
+
+Two transactions could therefore interleave so a collection or
+delivery was created against the batch's previous commodity/unit
+while the batch was changed underneath it, leaving the reference
+with a meaning that conflicts with its batch. Sequential tests
+cannot demonstrate protection against this race.
+
+### Locking strategy and lock order
+
+Explicit PostgreSQL `select_for_update()` row locks on the
+organisation-scoped aggregation batch row, inside the existing
+`tenant_context` transaction — not reliance on foreign-key locking:
+
+- `aggregation/services.py::_lock_batch()` is used by
+  `update_batch()` (lock first, then reference check, then change;
+  same-value submissions and metadata updates preserved; audit
+  behaviour preserved), by `create_collection()` (lock before
+  reading status/commodity/unit and before creating the reference),
+  and by `transition_batch()` for consistency.
+- `procurement/services.py::_lock_batch()` / `_lock_batches()`:
+  `create_delivery()` locks the requirement (existing strategy),
+  then the batch, then validates against the locked re-fetched
+  batch; `update_delivery()` locks the requirement first, then all
+  relevant batch rows in deterministic sorted-by-`str(pk)` order
+  (current and target batch, plus any batch revealed by the merged
+  values after the delivery lock), then the delivery row.
+
+Global lock order (documented in code, never reversed):
+**(1) procurement requirement row → (2) aggregation batch row(s),
+sorted → (3) delivery row.** Aggregation paths take only the batch
+lock and never wait on a requirement or delivery lock afterwards,
+so no lock cycle is introduced; multi-batch locking in stable
+sorted order avoids deadlock between concurrent delivery moves.
+Tenant scoping, delivery-total/over-fulfilment checks and requirement
+locking are unchanged in effect. No migrations, API contract changes,
+dependencies, inventory, financial effects or unit conversion were
+introduced.
+
+### Concurrency regression tests
+
+New `apps/backend/tests/security/test_phase3_batch_concurrency.py`
+(PostgreSQL-only: requires `RUN_RLS_TESTS=1` as `agriflow_app`;
+fails loudly on SQLite in that mode, skips otherwise). Tests use
+`django_db(transaction=True)` with independent threads/connections
+(`connections["default"].close()` per thread): a holder transaction
+takes the batch `select_for_update()` lock and signals an event, the
+contender service call is asserted blocked (alive, no result), then
+the holder commits and the contender re-validates against current
+values:
+
+1. `test_batch_mutation_vs_collection_creation` — batch mutation
+   commits first; concurrent collection creation is rejected and no
+   stale collection exists.
+2. `test_collection_first_blocks_batch_mutation` — collection
+   commits first; blocked `update_batch` commodity change is rejected.
+3. `test_batch_mutation_vs_delivery_creation` — batch mutation
+   commits first; concurrent delivery creation validates against the
+   updated batch and is rejected; no delivery references the batch.
+
+Catalogue reseeding in setup follows the existing Phase 2/3 test-only
+workaround (disable→insert→re-enable+force catalogue RLS as test-DB
+owner; tenant tables/policies untouched; production role unaffected).
+
+### Verification actually executed (local, 2026-12-15)
+
+- Ruff: pass. Django system check: 0 issues. Migration consistency
+  (`makemigrations --check --dry-run`): no changes detected.
+- SQLite pytest: **41 passed, 18 skipped** (the 3 new concurrency
+  tests skip on SQLite by design; PostgreSQL-only locking/RLS).
+- PostgreSQL targeted (`RUN_RLS_TESTS=1`, as `agriflow_app`):
+  **7 passed** — the 3 new batch-concurrency tests plus
+  `test_phase3_rls.py` (4, incl. the existing over-fulfilment race).
+- PostgreSQL full suite as `agriflow_app` with `RUN_RLS_TESTS=1`:
+  **59 passed**.
+- Frontend (unchanged by this remediation): ESLint pass; TypeScript
+  pass; Vitest **31 passed (7 files)**; production Next.js build pass.
+- `docker compose config -q` from the repository root: pass (exit 0).
+  Unrelated containers/services (MOVA, UTS Website, OpsPilot) were
+  not stopped or modified; preview servers on 3001/8001 untouched.
+- Browser click-through was not performed; no browser E2E is claimed.
+  CI status on PR #5 is reported separately after push and is not
+  claimed from local results.
+
+### Remaining limitations
+
+- The guarantee relies on PostgreSQL row locking within the tenant
+  transaction; SQLite (`select_for_update()` is a no-op there) remains
+  a development fallback only, so correctness evidence is
+  PostgreSQL-only, by design.
+- All previously documented Phase 3 limitations remain (section 5).
