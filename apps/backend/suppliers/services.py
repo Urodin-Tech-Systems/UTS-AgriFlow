@@ -174,6 +174,10 @@ def update_producer(user, organisation_id, producer_id, data):
         producer = _get_producer(organisation_id, producer_id)
         for field, value in data.items():
             setattr(producer, field, value)
+        # Archiving via PATCH must match the dedicated archive operation:
+        # an archived producer is never publicly visible.
+        if producer.status == ProducerStatus.ARCHIVED:
+            producer.is_public_profile = False
         producer.save()
         record_audit(
             "producer.updated",

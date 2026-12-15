@@ -22,7 +22,42 @@ def _owner(api_client, make_user, email="owner@example.test", org_name="Alpha Tr
     org_id = api_client.post("/api/v1/organisations", {"name": org_name}, format="json").json()[
         "id"
     ]
+    _switch(api_client, org_id)
     return user, org_id
+
+
+def _switch(api_client, organisation_id):
+    switched = api_client.post(
+        "/api/v1/me/switch-organisation",
+        {"organisation_id": organisation_id},
+        format="json",
+    )
+    assert switched.status_code == 200, switched.content
+
+
+def _invite_and_accept(api_client, make_user, organisation_id, email, system_key=None):
+    """Invite ``email`` (optionally with a system role) and accept as that user.
+
+    Assumes the client is currently authenticated as an organisation owner
+    able to invite. Leaves the client authenticated as the new member with
+    ``organisation_id`` as the active organisation in the session.
+    """
+    payload = {"email": email}
+    if system_key is not None:
+        roles = api_client.get(f"/api/v1/organisations/{organisation_id}/roles").json()
+        payload["role_id"] = next(r for r in roles if r["system_key"] == system_key)["id"]
+    index = len(mail.outbox)
+    invited = api_client.post(
+        f"/api/v1/organisations/{organisation_id}/invitations", payload, format="json"
+    )
+    assert invited.status_code == 201, invited.content
+    token = extract_token_from_outbox(index)
+    user = make_user(email=email, verified=True)
+    api_client.force_authenticate(user=user)
+    accepted = api_client.post("/api/v1/invitations/accept", {"token": token}, format="json")
+    assert accepted.status_code == 201, accepted.content
+    _switch(api_client, organisation_id)
+    return user
 
 
 def _maize_id(api_client):
@@ -216,6 +251,7 @@ def test_cross_tenant_producer_access_denied(api_client, make_user):
     other = make_user(email="b@example.test", verified=True)
     api_client.force_authenticate(user=other)
     org_b = api_client.post("/api/v1/organisations", {"name": "Org B"}, format="json").json()["id"]
+    _switch(api_client, org_b)
 
     assert api_client.get(f"/api/v1/organisations/{org_a}/producers").status_code == 403
     assert (
@@ -254,6 +290,7 @@ def test_general_member_can_view_but_not_manage_producers(api_client, make_user)
     api_client.force_authenticate(user=member)
     accepted = api_client.post("/api/v1/invitations/accept", {"token": token}, format="json")
     assert accepted.status_code == 201
+    _switch(api_client, org_id)
 
     assert api_client.get(f"/api/v1/organisations/{org_id}/producers").status_code == 200
     assert api_client.get("/api/v1/catalogue/commodities").status_code == 200
@@ -278,3 +315,101 @@ def test_archive_producer_removes_public_flag_and_hides_from_default_list(api_cl
     assert archived.json()["is_public_profile"] is False
     active = api_client.get(f"/api/v1/organisations/{org_id}/producers?status=active").json()
     assert active == []
+
+
+def test_patch_archive_clears_public_profile(api_client, make_user):
+    _, org_id = _owner(api_client, make_user, "patcharch@example.test", "Patch Archive Org")
+    pid = api_client.post(
+        f"/api/v1/organisations/{org_id}/producers",
+        {"display_name": "Public Then Patched", "is_public_profile": True},
+        format="json",
+    ).json()["id"]
+    patched = api_client.patch(
+        f"/api/v1/organisations/{org_id}/producers/{pid}",
+        {"status": "archived"},
+        format="json",
+    )
+    assert patched.status_code == 200, patched.content
+    assert patched.json()["status"] == "archived"
+    assert patched.json()["is_public_profile"] is False
+
+
+def test_catalogue_view_permission_enforced_against_active_organisation(
+    api_client, make_user
+):
+    owner, org_id = _owner(
+        api_client, make_user, "catboss@example.test", "Catalogue RBAC Org"
+    )
+
+    # General member holds catalogue.view -> allowed.
+    _invite_and_accept(
+        api_client, make_user, org_id, "catmember@example.test", "general_member"
+    )
+    assert api_client.get("/api/v1/catalogue/commodities").status_code == 200
+    assert api_client.get("/api/v1/catalogue/categories").status_code == 200
+
+    # Finance officer lacks catalogue.view -> denied on every catalogue endpoint.
+    api_client.force_authenticate(user=owner)
+    _switch(api_client, org_id)
+    _invite_and_accept(
+        api_client, make_user, org_id, "catfinance@example.test", "finance_officer"
+    )
+    assert api_client.get("/api/v1/catalogue/commodities").status_code == 403
+    assert api_client.get("/api/v1/catalogue/categories").status_code == 403
+    assert api_client.get("/api/v1/catalogue/units").status_code == 403
+    assert api_client.get("/api/v1/catalogue/grades").status_code == 403
+    assert api_client.get("/api/v1/catalogue/quality-attributes").status_code == 403
+
+    # Logistics officer lacks catalogue.view -> denied.
+    api_client.force_authenticate(user=owner)
+    _switch(api_client, org_id)
+    _invite_and_accept(
+        api_client, make_user, org_id, "catlogistics@example.test", "logistics_officer"
+    )
+    assert api_client.get("/api/v1/catalogue/commodities").status_code == 403
+
+    # Authenticated user with no organisation membership at all -> denied.
+    outsider = make_user(email="catloner@example.test", verified=True)
+    api_client.force_authenticate(user=outsider)
+    assert api_client.get("/api/v1/catalogue/commodities").status_code == 403
+
+
+def test_catalogue_access_follows_active_organisation_not_any_membership(
+    api_client, make_user
+):
+    _, org_a = _owner(api_client, make_user, "ownera@example.test", "Dual Org A")
+    # Same individual: finance officer (no catalogue.view) in A,
+    # general member (catalogue.view) in B.
+    shared = _invite_and_accept(
+        api_client, make_user, org_a, "shared@example.test", "finance_officer"
+    )
+    owner_b = make_user(email="ownerb@example.test", verified=True)
+    api_client.force_authenticate(user=owner_b)
+    org_b = api_client.post("/api/v1/organisations", {"name": "Dual Org B"}, format="json").json()[
+        "id"
+    ]
+    # Invite the existing shared user into B and accept as that user.
+    api_client.force_authenticate(user=owner_b)
+    _switch(api_client, org_b)
+    index = len(mail.outbox)
+    roles = api_client.get(f"/api/v1/organisations/{org_b}/roles").json()
+    general_id = next(r for r in roles if r["system_key"] == "general_member")["id"]
+    invited = api_client.post(
+        f"/api/v1/organisations/{org_b}/invitations",
+        {"email": "shared@example.test", "role_id": general_id},
+        format="json",
+    )
+    assert invited.status_code == 201, invited.content
+    token = extract_token_from_outbox(index)
+    api_client.force_authenticate(user=shared)
+    accepted = api_client.post("/api/v1/invitations/accept", {"token": token}, format="json")
+    assert accepted.status_code == 201, accepted.content
+
+    # Active organisation is A (finance officer, no catalogue.view) -> denied,
+    # even though the user holds catalogue.view through organisation B.
+    _switch(api_client, org_a)
+    assert api_client.get("/api/v1/catalogue/commodities").status_code == 403
+
+    # Switching the active organisation to B -> allowed.
+    _switch(api_client, org_b)
+    assert api_client.get("/api/v1/catalogue/commodities").status_code == 200
