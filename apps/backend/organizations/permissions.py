@@ -9,6 +9,11 @@ PERMISSIONS = {
     "member.assign_role": "Assign roles to members",
     "role.manage": "Create and manage custom roles",
     "audit.view": "View organisation audit events",
+    "catalogue.view": "View the global commodity catalogue",
+    "producer.view": "View producer and supplier profiles",
+    "producer.manage": "Create and manage producer and supplier profiles",
+    "production.view": "View production records",
+    "production.manage": "Create and manage production records",
 }
 
 ALL_PERMISSIONS = sorted(PERMISSIONS)
@@ -20,14 +25,43 @@ SYSTEM_ROLES = {
         "Administrator",
         [p for p in ALL_PERMISSIONS if p != "org.suspend"],
     ),
-    "manager": ("Manager", ["member.list", "member.invite", "audit.view"]),
-    "procurement_officer": ("Procurement Officer", ["member.list"]),
-    "field_agent": ("Field Agent", ["member.list"]),
-    "warehouse_officer": ("Warehouse Officer", ["member.list"]),
+    "manager": (
+        "Manager",
+        [
+            "member.list",
+            "member.invite",
+            "audit.view",
+            "catalogue.view",
+            "producer.view",
+            "production.view",
+        ],
+    ),
+    "procurement_officer": (
+        "Procurement Officer",
+        ["member.list", "catalogue.view", "producer.view"],
+    ),
+    "field_agent": (
+        "Field Agent",
+        [
+            "member.list",
+            "catalogue.view",
+            "producer.view",
+            "producer.manage",
+            "production.view",
+            "production.manage",
+        ],
+    ),
+    "warehouse_officer": ("Warehouse Officer", ["member.list", "catalogue.view"]),
     "finance_officer": ("Finance Officer", ["audit.view"]),
     "logistics_officer": ("Logistics Officer", ["member.list"]),
-    "analyst": ("Analyst", ["audit.view", "member.list"]),
-    "general_member": ("General Member", ["member.list"]),
+    "analyst": (
+        "Analyst",
+        ["audit.view", "member.list", "catalogue.view", "producer.view", "production.view"],
+    ),
+    "general_member": (
+        "General Member",
+        ["member.list", "catalogue.view", "producer.view", "production.view"],
+    ),
 }
 
 DEFAULT_INVITATION_ROLE = "general_member"

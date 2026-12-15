@@ -44,6 +44,7 @@ export interface MyOrganisation extends Organisation {
   membership_id: string;
   membership_status: MembershipStatus;
   roles: string[];
+  is_active?: boolean;
 }
 
 export interface Role {
@@ -74,6 +75,161 @@ export interface AuditEventItem {
 
 /** Permission key -> human-readable description (GET /permissions). */
 export type PermissionCatalogue = Record<string, string>;
+
+// --- Phase 2: global commodity catalogue ---
+
+export interface CommodityCategory {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  sort_order: number;
+  is_active: boolean;
+}
+
+export interface Commodity {
+  id: string;
+  category_id: string;
+  category_name: string | null;
+  code: string;
+  name: string;
+  description: string;
+  sort_order: number;
+  is_active: boolean;
+}
+
+export interface MeasurementUnit {
+  id: string;
+  code: string;
+  name: string;
+  symbol: string;
+  dimension: string;
+  is_active: boolean;
+}
+
+export interface CommodityGrade {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  sort_order: number;
+  is_active: boolean;
+}
+
+export interface QualityAttribute {
+  id: string;
+  code: string;
+  name: string;
+  unit: string;
+  description: string;
+  is_active: boolean;
+}
+
+// --- Phase 2: organisation-owned producers and production ---
+
+export type ProducerKind = "producer" | "supplier" | "both";
+export type ProducerStatus = "active" | "inactive" | "suspended" | "archived";
+
+export interface ProducerCommodityLink {
+  id: string;
+  producer_id: string;
+  commodity_id: string;
+  commodity_name: string | null;
+  commodity_code: string | null;
+  grade_id: string | null;
+  grade_name: string | null;
+  is_primary: boolean;
+}
+
+export interface Producer {
+  id: string;
+  organisation_id: string;
+  kind: ProducerKind;
+  display_name: string;
+  contact_person: string;
+  phone: string;
+  email: string;
+  region: string;
+  district: string;
+  address_line: string;
+  status: ProducerStatus;
+  is_public_profile: boolean;
+  notes: string;
+  created_at: string | null;
+  updated_at: string | null;
+  commodities: ProducerCommodityLink[];
+}
+
+export interface ProductionLocation {
+  id: string;
+  organisation_id: string;
+  producer_id: string;
+  name: string;
+  region: string;
+  district: string;
+  latitude: string | null;
+  longitude: string | null;
+  size_hectares: string | null;
+  notes: string;
+  created_at: string | null;
+}
+
+export interface ProductionRecord {
+  id: string;
+  organisation_id: string;
+  producer_id: string;
+  producer_name: string | null;
+  commodity_id: string;
+  commodity_name: string | null;
+  location_id: string | null;
+  location_name: string | null;
+  season: string;
+  estimated_quantity: string;
+  unit_id: string;
+  unit_code: string | null;
+  planted_area_hectares: string | null;
+  planting_date: string | null;
+  expected_harvest_date: string | null;
+  status: string;
+  notes: string;
+  created_at: string | null;
+}
+
+export interface ProducerInput {
+  kind: ProducerKind;
+  display_name: string;
+  contact_person: string;
+  phone: string;
+  email: string;
+  region: string;
+  district: string;
+  address_line: string;
+  is_public_profile: boolean;
+  notes: string;
+}
+
+export interface ProductionLocationInput {
+  name: string;
+  region: string;
+  district: string;
+  latitude: string | null;
+  longitude: string | null;
+  size_hectares: string | null;
+  notes: string;
+}
+
+export interface ProductionRecordInput {
+  producer_id: string;
+  commodity_id: string;
+  location_id: string | null;
+  season: string;
+  estimated_quantity: string;
+  unit_id: string;
+  planted_area_hectares: string | null;
+  planting_date: string | null;
+  expected_harvest_date: string | null;
+  notes: string;
+}
 
 export interface FieldErrors {
   [field: string]: string[];
