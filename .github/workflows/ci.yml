@@ -28,8 +28,6 @@ jobs:
       POSTGRES_HOST: localhost
       POSTGRES_PORT: "5432"
       POSTGRES_DB: agriflow_test
-      POSTGRES_USER: agriflow
-      POSTGRES_PASSWORD: agriflow-test-password
       REDIS_URL: redis://localhost:6379/0
       DJANGO_SECRET_KEY: ci-test-secret
       CELERY_TASK_ALWAYS_EAGER: "true"
@@ -43,17 +41,53 @@ jobs:
       - name: Install backend dependencies
         working-directory: apps/backend
         run: pip install -r requirements-dev.txt
+      - name: Provision database roles (owner/app, ADR-0004)
+        working-directory: apps/backend
+        run: |
+          python - <<'PY'
+          import psycopg
+          conn = psycopg.connect(host="localhost", dbname="agriflow_test", user="agriflow", password="agriflow-test-password")
+          stmts = [
+              "CREATE ROLE agriflow_owner LOGIN PASSWORD 'owner-test-password' NOSUPERUSER NOCREATEDB NOBYPASSRLS",
+              "CREATE ROLE agriflow_app LOGIN PASSWORD 'app-test-password' NOSUPERUSER CREATEDB NOBYPASSRLS",
+              "GRANT CONNECT ON DATABASE agriflow_test TO agriflow_owner, agriflow_app",
+              "GRANT CREATE ON SCHEMA public TO agriflow_owner",
+              "ALTER DEFAULT PRIVILEGES FOR ROLE agriflow_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO agriflow_app",
+              "ALTER DEFAULT PRIVILEGES FOR ROLE agriflow_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO agriflow_app",
+          ]
+          with conn.cursor() as cur:
+              for stmt in stmts:
+                  cur.execute(stmt)
+          conn.commit()
+          conn.close()
+          PY
       - name: Lint (ruff)
         working-directory: apps/backend
         run: ruff check .
       - name: Django system check
         working-directory: apps/backend
+        env:
+          POSTGRES_USER: agriflow_owner
+          POSTGRES_PASSWORD: owner-test-password
         run: python manage.py check
       - name: Migration check (no missing migrations)
         working-directory: apps/backend
+        env:
+          POSTGRES_USER: agriflow_owner
+          POSTGRES_PASSWORD: owner-test-password
         run: python manage.py makemigrations --check --dry-run
+      - name: Migrations run as owner (proves DDL path)
+        working-directory: apps/backend
+        env:
+          POSTGRES_USER: agriflow_owner
+          POSTGRES_PASSWORD: owner-test-password
+        run: python manage.py migrate --noinput
       - name: Tests (PostgreSQL)
         working-directory: apps/backend
+        env:
+          POSTGRES_USER: agriflow_app
+          POSTGRES_PASSWORD: app-test-password
+          RUN_RLS_TESTS: "1"
         run: pytest -q
   frontend:
     runs-on: ubuntu-latest
