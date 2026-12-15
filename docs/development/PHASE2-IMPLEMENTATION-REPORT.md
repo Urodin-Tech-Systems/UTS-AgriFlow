@@ -140,7 +140,8 @@ Infrastructure:
 
 - `docker compose config -q` — pass.
 
-CI: see the pull request checks (updated on the Phase 2 PR).
+CI: GitHub Actions on PR #4 — `backend`, `frontend` and `compose-config`
+all passed (two runs each: push and pull_request events) at head `c42ce43`.
 
 ## 5. Known limitations and deferred work
 
@@ -163,5 +164,5 @@ CI: see the pull request checks (updated on the Phase 2 PR).
 - `9ae2ef9` feat(backend): Phase 2 commodity catalogue and producer domain with RLS
 - `496fb87` feat(frontend): Phase 2 catalogue, producer and production screens
 - `e691e92` fix(backend): REFERENCES grant for catalogue FK checks under RLS
-- Documentation commit follows; final HEAD is recorded in the continuity handoff.
-- Pull request: against `main`, left unmerged for review (URL in handoff).
+- `c42ce43` docs: Phase 2 report, handoff and status updates
+- Pull request: https://github.com/Urodin-Tech-Systems/UTS-AgriFlow/pull/4 — open against `main`, left unmerged for review.

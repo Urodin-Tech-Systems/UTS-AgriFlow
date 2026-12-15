@@ -15,8 +15,10 @@
 
 - Branch: `feat/phase2-domain-foundation`, based on `main` @ `9aab2a6`.
 - Commits: `9ae2ef9` (backend), `496fb87` (frontend), `e691e92` (RLS grant fix),
-  plus docs commit. Working tree clean at handoff (verify with `git status`).
-- PR: opened against `main`, **left unmerged for review**.
+  `c42ce43` (docs). Working tree clean at handoff (verify with `git status`).
+- PR: https://github.com/Urodin-Tech-Systems/UTS-AgriFlow/pull/4 — open against
+  `main`, **left unmerged for review**. CI at `c42ce43`: backend, frontend and
+  compose-config all passed (push + pull_request runs).
 
 ## Implemented backend capabilities
 
