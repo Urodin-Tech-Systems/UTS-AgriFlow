@@ -67,3 +67,28 @@ This log records completed work and evidence. Do not record planned work as comp
 - Added internal continuity record at `docs/development/handoffs/PHASE1-PR-A-CONTINUITY-HANDOFF.md` (repository state, verification commands, environment/port constraints, binding decisions, limitations, and the Phase 1 PR-B specification). The handoff is not linked from README navigation.
 - Updated `PROJECT_STATUS.md` (delivery-state wording and report references) and `README.md` (link to the implementation report). Removed the superseded root-level report file `PHASE1_PR_A_AGENT_REPORT.md` (commit `cea977c`) after transplanting its evidence.
 - Implementation commits unchanged: `6a35f9f`, `7cd5064`, `eaa4c90`, `70e3d6f`, `1e8c43f`, `24dcafc`, `cea977c` on base `990e21a`. `main` unmodified; nothing pushed.
+
+## 2026-12-15 - Phase 1 PR-B frontend foundation (branch `feat/phase1-frontend-foundation`)
+
+### Scope (frontend only; no backend changes, no business modules)
+- Design system: approved AgriFlow tokens as CSS variables in `apps/frontend/app/globals.css` (RGB triples so Tailwind opacity modifiers compile), mapped in `tailwind.config.ts`; semantic success/warning/danger/info token pairs; documented in `docs/design/DESIGN-SYSTEM.md`. Approved muted `#738075` is restricted to meta/placeholder/disabled use; secondary body text uses ink-soft `#55645A` for WCAG AA contrast.
+- Reusable components in `apps/frontend/components/ui/` (Button, Input, PasswordInput, FormField, Alert, Card, Badge, LoadingState, EmptyState, PageHeader) and layout components in `apps/frontend/components/layout/` (AppShell, OrganisationSwitcher, AuthShell).
+- Same-origin API integration: central client `lib/api.ts` (`/api/v1/`, `credentials: "same-origin"`, CSRF via `GET /auth/csrf` then `X-CSRFToken` header, normalised `ApiError`), typed contract in `lib/types.ts`, services in `apps/frontend/services/`, auth context and route guard in `features/auth/AuthProvider.tsx` using pure decisions in `lib/guards.ts`. No tokens are stored in browser storage.
+- Development proxy: `next.config.mjs` rewrites `/api/v1/:path*` to `API_ORIGIN` (default `http://localhost:8000`) and pins `outputFileTracingRoot` to the frontend package. Production requires a same-origin reverse proxy (documented in the design system).
+- Pages: landing, login, register, forgot-password, reset-password, verify-email, and protected `/app` workspace (landing, organisations list/create/switch/accept-invitation, organisation detail with members and roles, profile with change-password).
+- Vitest configuration now includes `.test.tsx` files and the automatic JSX runtime so components can be server-render tested without new dependencies. No runtime dependencies were added.
+
+### Integration dependency
+- PR-B was originally branched from `origin/main` (`990e21a`). PR-A merged to `main` as PR #2 (merge commit `db74a96`); PR-B was then rebased onto updated `origin/main`, preserving both backend and frontend functionality. Full-stack browser verification follows in the integration task.
+
+### Validation (local, from `apps/frontend`)
+- `npm.cmd run lint` - pass (exit 0, no findings).
+- `npm.cmd run typecheck` - pass (exit 0).
+- `npm.cmd run test` - pass: 5 test files, 23 tests passed (api client/CSRF, validation, guards, format, server-rendered UI components).
+- `npm.cmd run build` - pass: Next.js 15.5.29 production build, 12 routes generated (10 static, `/app/organisations/[id]` dynamic), BUILD_ID generated. The earlier workspace-root warning was fixed by pinning `outputFileTracingRoot` and does not appear in the final build log.
+- Not performed: browser/manual end-to-end verification against a running PR-A backend; recorded as deferred in the PR-B handoff rather than claimed.
+
+### Known limitations
+- Backend-dependent flows (real login, organisation switch, invitation acceptance) are unit-tested at the client/logic level only until PR-A merges and a combined local run is performed.
+- Invitation acceptance surfaces the backend refusal as presented; PR-A returns 400 on PostgreSQL and 403 on SQLite for a wrong-account token (both documented in PR-A).
+- No business modules are implemented; future modules appear in navigation only as disabled "Planned" items.

@@ -43,6 +43,8 @@ npm run dev                          # http://localhost:3000
 npm run lint && npm run typecheck && npm run test && npm run build
 ```
 
+Frontend API requests are same-origin (`/api/v1/...`). In development, Next.js rewrites proxy them to Django at `API_ORIGIN` (default `http://localhost:8000`), so start the backend first for authentication and organisation flows. To use a different backend origin: `$env:API_ORIGIN = "http://localhost:8000"` (PowerShell) before `npm run dev`. Production deployments must place a reverse proxy in front so the frontend and `/api/v1/` share one origin; see `docs/design/DESIGN-SYSTEM.md`.
+
 ## 5. Full stack via Compose (profile `app`)
 ```bash
 docker compose --profile app up --build
