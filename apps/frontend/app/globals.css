@@ -1,3 +1,51 @@
-@tailwind base;
+﻿@tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/*
+ * AgriFlow design tokens — Phase 1 PR-B (ADR-0011 palette).
+ * Values here are the single source of truth; tailwind.config.ts maps
+ * utilities to these variables. Semantic colours are paired foreground /
+ * background tokens chosen for WCAG AA contrast on their intended surface.
+ */
+/*
+ * Colours are stored as RGB triples so Tailwind opacity modifiers
+ * (e.g. bg-field/60) compile to valid rgb() values:
+ *   forest #174B35, forest-dark #0E3524, field #287A50, field-dark #1E6440,
+ *   field-light #E3F0E8, gold #D9A52E, gold-dark #8A6414, maize #F1D78A,
+ *   background #F5F7F2, surface #FFFFFF, ink #202B24, muted #738075,
+ *   ink-soft #55645A, border #DCE3DA, success #14663C / bg #E7F4EC,
+ *   warning #7A5500 / bg #FCF3D9, danger #B42318 / bg #FEF3F1,
+ *   info #175CD3 / bg #EFF8FF, focus ring = field #287A50.
+ */
+:root {
+  --color-forest: 23 75 53;
+  --color-forest-dark: 14 53 36;
+  --color-field: 40 122 80;
+  --color-field-dark: 30 100 64;
+  --color-field-light: 227 240 232;
+  --color-gold: 217 165 46;
+  --color-gold-dark: 138 100 20;
+  --color-maize: 241 215 138;
+  --color-background: 245 247 242;
+  --color-surface: 255 255 255;
+  --color-ink: 32 43 36;
+  --color-muted: 115 128 117;
+  --color-ink-soft: 85 100 90;
+  --color-border: 220 227 218;
+  --color-success: 20 102 60;
+  --color-success-bg: 231 244 236;
+  --color-warning: 122 85 0;
+  --color-warning-bg: 252 243 217;
+  --color-danger: 180 35 24;
+  --color-danger-bg: 254 243 241;
+  --color-info: 23 92 211;
+  --color-info-bg: 239 248 255;
+  --color-focus-ring: 40 122 80;
+}
+
+body {
+  background-color: rgb(var(--color-background));
+  color: rgb(var(--color-ink));
+}
+
