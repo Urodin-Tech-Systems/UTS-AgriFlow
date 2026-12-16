@@ -149,3 +149,14 @@ See `docs/development/PHASE3-IMPLEMENTATION-REPORT.md` §10 and `docs/developmen
 | PR #7 | Open, unmerged | Awaiting independent review and CI; `main` untouched |
 
 Local verification: PostgreSQL pytest as `agriflow_app` (RUN_RLS_TESTS=1) 83 passed in 153.70s (12 Phase 4 integration + 4 RLS + 7 concurrency executed); SQLite 53 passed/30 skipped; frontend ESLint/TypeScript pass, Vitest 34 passed, production build pass; OpenAPI validate exit 0; `docker compose config -q` pass. See `docs/development/PHASE4-IMPLEMENTATION-REPORT.md` and ADR-0014.
+
+## Phase 4 PR #7 review remediation (2026-12-16)
+
+| Area | Status | Notes |
+|---|---|---|
+| One immutable `StockLot` per receipt | Tested and verified (local) | DB unique constraint migration `0003`; model save/delete guards; runtime lot UPDATE/DELETE revoked plus PostgreSQL immutability trigger in migration `0004` (narrow column UPDATE on `updated_at` retained for FK `FOR KEY SHARE` checks) |
+| Safe warehouse/location archival lifecycle | Tested and verified (local + PostgreSQL concurrency) | Location archive requires zero derived stock and no open count; warehouse archive requires all children archived and zero stock; archived warehouse blocks location creation/reactivation; no auto-reactivation; warehouse-row `FOR NO KEY UPDATE` lock ordered before sorted child-location locks |
+| Regression coverage | Tested and verified (local) | Sequential lifecycle/immutability integration tests, stock-lot PostgreSQL grant/trigger denial tests, and deterministic concurrency races for archive vs receipt, warehouse archive vs location creation, and warehouse archive vs location reactivation (both directions each) |
+| PR #7 | Open, unmerged | Remediation commits ready on branch; push and CI pending at time of recording; `main` untouched |
+
+Local verification: PostgreSQL pytest as `agriflow_app` with `RUN_RLS_TESTS=1`: **94 passed in 222.25s** (16 Phase 4 integration, 5 RLS, 13 concurrency executed); SQLite **57 passed/37 skipped** in 93.41s; Ruff, Django check and `makemigrations --check` pass; owner migrations `0003`/`0004` OK; OpenAPI validate exit 0 (0 errors, 13 pre-existing warnings); `docker compose config -q` pass. Frontend untouched by this remediation. See `docs/development/PHASE4-IMPLEMENTATION-REPORT.md` §7 and ADR-0014.
