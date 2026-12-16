@@ -1,8 +1,8 @@
 ﻿# UTS AgriFlow — Project Status
 
-**Last updated:** 2026-12-15
+**Last updated:** 2026-12-16
 **Authoritative architecture:** AGF-ARCH-001 v1.1
-**Current phase:** Phase 2 — Core Agricultural Domain Foundation (Phase 1 complete: PR-A PR #2 and PR-B PR #3 merged; Phase 2 implemented on `feat/phase2-domain-foundation`, PR open for review)
+**Current phase:** Phase 4 — Inventory & Warehousing Foundation (implemented on `feat/phase4-inventory-warehousing`, PR #7 open for independent review; Phases 1–3 merged to `main`)
 
 ## Status summary
 
@@ -133,3 +133,19 @@ Local verification: PostgreSQL pytest as `agriflow_app` (RUN_RLS_TESTS=1) 60 pas
 | Phase 4 BUILD | Not started | Complete authenticated procurement/aggregation browser QA with disposable local QA organisation first |
 
 See `docs/development/PHASE3-IMPLEMENTATION-REPORT.md` §10 and `docs/development/handoffs/PHASE3-CONTINUITY-HANDOFF.md` §14.
+
+## Phase 4 inventory & warehousing update (2026-12-16)
+
+| Area | Status | Notes |
+|---|---|---|
+| Warehousing domain (warehouses, locations, receipts, lots) | Tested and verified (local) | One lot per receipt; batch-linked deliveries receivable only via accepted collections; partial receipts with derived remaining quantities |
+| Immutable movement ledger & derived balances | Tested and verified (local) | DB sign checks; runtime UPDATE/DELETE revoked on ledger; balances never stored |
+| Transfers, issues, adjustments | Tested and verified (local) | `inventory.adjust` separate with mandatory reason codes |
+| Reversals (compensating movements) | Tested and verified (local + PostgreSQL concurrency) | Ledger-history eligibility (no replenishment masking, no downstream-movement reversals); idempotent, audited, no cascading |
+| Stock counts with location freeze | Tested and verified (local + PostgreSQL concurrency) | One open count per location; snapshot-verified completion; cancel releases without postings |
+| RLS / permissions / audit | Tested and verified (PostgreSQL) | ENABLE+FORCE RLS on all 10 new tables; new permissions backfilled; `inventory.*` audit events |
+| Phase 3 guardrails | Tested and verified (local) | `update_delivery` receipted-quantity floor; `update_batch` blocked by stock-lot references |
+| Frontend workflows | Implemented; unit-tested | `/app/warehouses`, `/app/inventory` (+receipts/operations/counts); browser visual QA not performed |
+| PR #7 | Open, unmerged | Awaiting independent review and CI; `main` untouched |
+
+Local verification: PostgreSQL pytest as `agriflow_app` (RUN_RLS_TESTS=1) 83 passed in 153.70s (12 Phase 4 integration + 4 RLS + 7 concurrency executed); SQLite 53 passed/30 skipped; frontend ESLint/TypeScript pass, Vitest 34 passed, production build pass; OpenAPI validate exit 0; `docker compose config -q` pass. See `docs/development/PHASE4-IMPLEMENTATION-REPORT.md` and ADR-0014.

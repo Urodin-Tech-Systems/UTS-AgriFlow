@@ -62,3 +62,25 @@ erDiagram
 ```
 
 Procurement/aggregation tables are tenant-owned under ENABLE+FORCE RLS. `DeliveryRecord` and `CollectionRecord` are traceability records; they do not create inventory or financial entries in Phase 3.
+
+## Phase 4 implemented entities (ADR-0014)
+
+```mermaid
+erDiagram
+    ORGANISATION ||--o{ WAREHOUSE : owns
+    WAREHOUSE ||--o{ STORAGE_LOCATION : contains
+    COLLECTION_RECORD ||--o{ STOCK_RECEIPT : received_as
+    DELIVERY_RECORD ||--o{ STOCK_RECEIPT : received_as
+    STOCK_RECEIPT ||--|| STOCK_LOT : creates
+    AGGREGATION_BATCH ||--o{ STOCK_LOT : provenance_for
+    STOCK_LOT ||--o{ INVENTORY_MOVEMENT : ledger_entries
+    STORAGE_LOCATION ||--o{ INVENTORY_MOVEMENT : at
+    STOCK_TRANSFER ||--o{ INVENTORY_MOVEMENT : posts_pair
+    STOCK_ISSUE ||--o{ INVENTORY_MOVEMENT : posts
+    STOCK_ADJUSTMENT ||--o{ INVENTORY_MOVEMENT : posts
+    STORAGE_LOCATION ||--o{ STOCK_COUNT : counted_by
+    STOCK_COUNT ||--o{ STOCK_COUNT_LINE : contains
+    STOCK_COUNT_LINE ||--o{ INVENTORY_MOVEMENT : variance_posts
+```
+
+Warehousing tables are tenant-owned under ENABLE+FORCE RLS. `InventoryMovement` is an append-only ledger (runtime UPDATE/DELETE revoked); balances are derived by summing movements per lot and location. Batch-linked deliveries are not directly receivable — their produce enters stock through accepted collections.
