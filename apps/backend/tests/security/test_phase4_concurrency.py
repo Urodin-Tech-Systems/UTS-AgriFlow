@@ -33,7 +33,7 @@ from procurement.models import (
 from procurement.services import update_delivery
 from suppliers.models import Producer, ProducerCommodity
 from warehousing import services as wh
-from warehousing.models import StorageLocation
+from warehousing.models import StorageLocation, Warehouse
 
 pytestmark = pytest.mark.django_db(transaction=True)
 RUN_RLS = os.environ.get("RUN_RLS_TESTS") == "1"
@@ -137,6 +137,7 @@ def _seed(ctx, collection_qty="100", delivery_qty="80"):
     loc_a = wh.create_location(user, org, warehouse["id"], {"code": "CONCA", "name": "Bay A"})
     loc_b = wh.create_location(user, org, warehouse["id"], {"code": "CONCB", "name": "Bay B"})
     return {
+        "warehouse_id": warehouse["id"],
         "collection_id": collection.pk,
         "delivery_id": delivery.pk,
         "loc_a": loc_a["id"],
@@ -166,11 +167,13 @@ def _assert_blocked_by(contender_pid, holder_pid, timeout=15):
                 if holder_pid in blockers:
                     return
                 cursor.execute("SELECT to_regclass(%s)::oid", [StorageLocation._meta.db_table])
-                oid = cursor.fetchone()[0]
+                loc_oid = cursor.fetchone()[0]
+                cursor.execute("SELECT to_regclass(%s)::oid", [Warehouse._meta.db_table])
+                wh_oid = cursor.fetchone()[0]
                 cursor.execute(
                     "SELECT pid, granted FROM pg_locks "
-                    "WHERE locktype='tuple' AND relation=%s AND pid IN (%s,%s)",
-                    [oid, contender_pid, holder_pid],
+                    "WHERE locktype='tuple' AND relation IN (%s,%s) AND pid IN (%s,%s)",
+                    [loc_oid, wh_oid, contender_pid, holder_pid],
                 )
                 rows = cursor.fetchall()
             contender_waiting = any(p == contender_pid and not g for p, g in rows)
@@ -474,3 +477,164 @@ def test_count_complete_vs_cancel_race(ctx):
     assert results["contender"][0] == "validation_error"
     final = wh.get_count(ctx["user"], ctx["org_id"], count["id"])
     assert final["status"] == "completed"
+
+
+def test_location_archive_vs_receipt_race(ctx):
+    seeded = _seed(ctx)
+
+    def holder_work(actor):
+        return wh.update_location(actor, ctx["org_id"], seeded["loc_a"], {"status": "archived"})
+
+    def contender():
+        return wh.create_receipt(
+            _actor(ctx),
+            ctx["org_id"],
+            {
+                "source_collection_id": seeded["collection_id"],
+                "location_id": seeded["loc_a"],
+                "quantity": "5",
+                "receipt_date": DATE,
+            },
+        )
+
+    results = _run(_holder_holding(ctx, holder_work), contender)
+    assert results["holder"]["status"] == "archived"
+    assert results["contender"][0] == "validation_error"
+    assert "not active" in results["contender"][1]
+    assert wh.list_balances(ctx["user"], ctx["org_id"]) == []
+
+
+def test_receipt_vs_location_archive_race(ctx):
+    seeded = _seed(ctx)
+
+    def holder_work(actor):
+        return wh.create_receipt(
+            actor,
+            ctx["org_id"],
+            {
+                "source_collection_id": seeded["collection_id"],
+                "location_id": seeded["loc_a"],
+                "quantity": "5",
+                "receipt_date": DATE,
+            },
+        )
+
+    def contender():
+        return wh.update_location(
+            _actor(ctx), ctx["org_id"], seeded["loc_a"], {"status": "archived"}
+        )
+
+    results = _run(_holder_holding(ctx, holder_work), contender)
+    assert results["contender"][0] == "validation_error"
+    assert "stock" in results["contender"][1].lower()
+    locations = {
+        loc["id"]: loc["status"]
+        for loc in wh.list_locations(ctx["user"], ctx["org_id"], seeded["warehouse_id"])
+    }
+    assert locations[seeded["loc_a"]] == "active"
+    balances = wh.list_balances(ctx["user"], ctx["org_id"])
+    assert sum(Decimal(b["quantity_on_hand"]) for b in balances) == Decimal("5")
+
+
+def _archive_all_locations(ctx, seeded):
+    for loc_id in (seeded["loc_a"], seeded["loc_b"]):
+        wh.update_location(ctx["user"], ctx["org_id"], loc_id, {"status": "archived"})
+
+
+def test_warehouse_archive_vs_location_creation_race(ctx):
+    seeded = _seed(ctx)
+    _archive_all_locations(ctx, seeded)
+
+    def holder_work(actor):
+        return wh.update_warehouse(
+            actor, ctx["org_id"], seeded["warehouse_id"], {"status": "archived"}
+        )
+
+    def contender():
+        return wh.create_location(
+            _actor(ctx),
+            ctx["org_id"],
+            seeded["warehouse_id"],
+            {"code": "CONCNEW", "name": "Race Bay"},
+        )
+
+    results = _run(_holder_holding(ctx, holder_work), contender)
+    assert results["holder"]["status"] == "archived"
+    assert results["contender"][0] == "validation_error"
+    assert "archived warehouse" in results["contender"][1].lower()
+    assert len(wh.list_locations(ctx["user"], ctx["org_id"], seeded["warehouse_id"])) == 2
+
+
+def test_location_creation_vs_warehouse_archive_race(ctx):
+    seeded = _seed(ctx)
+    _archive_all_locations(ctx, seeded)
+
+    def holder_work(actor):
+        return wh.create_location(
+            actor,
+            ctx["org_id"],
+            seeded["warehouse_id"],
+            {"code": "CONCNEW", "name": "Race Bay"},
+        )
+
+    def contender():
+        return wh.update_warehouse(
+            _actor(ctx), ctx["org_id"], seeded["warehouse_id"], {"status": "archived"}
+        )
+
+    results = _run(_holder_holding(ctx, holder_work), contender)
+    assert results["contender"][0] == "validation_error"
+    assert "active storage locations" in results["contender"][1].lower()
+    assert (
+        wh.get_warehouse(ctx["user"], ctx["org_id"], seeded["warehouse_id"])["status"] == "active"
+    )
+    assert len(wh.list_locations(ctx["user"], ctx["org_id"], seeded["warehouse_id"])) == 3
+
+
+def test_warehouse_archive_vs_location_reactivation_race(ctx):
+    seeded = _seed(ctx)
+    _archive_all_locations(ctx, seeded)
+
+    def holder_work(actor):
+        return wh.update_warehouse(
+            actor, ctx["org_id"], seeded["warehouse_id"], {"status": "archived"}
+        )
+
+    def contender():
+        return wh.update_location(_actor(ctx), ctx["org_id"], seeded["loc_a"], {"status": "active"})
+
+    results = _run(_holder_holding(ctx, holder_work), contender)
+    assert results["holder"]["status"] == "archived"
+    assert results["contender"][0] == "validation_error"
+    assert "warehouse is archived" in results["contender"][1].lower()
+    locations = {
+        loc["id"]: loc["status"]
+        for loc in wh.list_locations(ctx["user"], ctx["org_id"], seeded["warehouse_id"])
+    }
+    assert set(locations.values()) == {"archived"}
+
+
+def test_location_reactivation_vs_warehouse_archive_race(ctx):
+    seeded = _seed(ctx)
+    _archive_all_locations(ctx, seeded)
+
+    def holder_work(actor):
+        return wh.update_location(actor, ctx["org_id"], seeded["loc_a"], {"status": "active"})
+
+    def contender():
+        return wh.update_warehouse(
+            _actor(ctx), ctx["org_id"], seeded["warehouse_id"], {"status": "archived"}
+        )
+
+    results = _run(_holder_holding(ctx, holder_work), contender)
+    assert results["holder"]["status"] == "active"
+    assert results["contender"][0] == "validation_error"
+    assert "active storage locations" in results["contender"][1].lower()
+    assert (
+        wh.get_warehouse(ctx["user"], ctx["org_id"], seeded["warehouse_id"])["status"] == "active"
+    )
+    locations = {
+        loc["id"]: loc["status"]
+        for loc in wh.list_locations(ctx["user"], ctx["org_id"], seeded["warehouse_id"])
+    }
+    assert locations[seeded["loc_a"]] == "active"

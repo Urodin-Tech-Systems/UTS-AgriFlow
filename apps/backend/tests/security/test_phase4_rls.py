@@ -233,3 +233,35 @@ def test_phase4_movement_ledger_grants_revoked(seeded):
                     [seeded["lot_id"]],
                 )
         transaction.set_rollback(True)
+
+
+def test_phase4_stocklot_grants_revoked(seeded):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT privilege_type FROM information_schema.role_table_grants "
+            "WHERE table_name = 'warehousing_stocklot' AND grantee = 'agriflow_app'"
+        )
+        privileges = {row[0] for row in cursor.fetchall()}
+    assert "INSERT" in privileges
+    assert "SELECT" in privileges
+    assert "UPDATE" not in privileges
+    assert "DELETE" not in privileges
+    with tenant_context(seeded["org_a"], seeded["user_a"].pk, seeded["user_a"].email):
+        with pytest.raises(DatabaseError), transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "UPDATE warehousing_stocklot SET received_date = %s WHERE id = %s",
+                    [DATE, seeded["lot_id"]],
+                )
+        transaction.set_rollback(True)
+        with pytest.raises(DatabaseError), transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "UPDATE warehousing_stocklot SET updated_at = NOW() WHERE id = %s",
+                    [seeded["lot_id"]],
+                )
+        transaction.set_rollback(True)
+        with pytest.raises(DatabaseError), transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute("DELETE FROM warehousing_stocklot WHERE id = %s", [seeded["lot_id"]])
+        transaction.set_rollback(True)

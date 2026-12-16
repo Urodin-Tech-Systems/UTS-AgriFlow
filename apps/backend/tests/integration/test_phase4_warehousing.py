@@ -4,6 +4,7 @@ import uuid
 from decimal import Decimal
 
 import pytest
+from django.db import IntegrityError, transaction
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from aggregation.models import AggregationBatch, BatchStatus, CollectionOutcome, CollectionRecord
@@ -22,7 +23,7 @@ from procurement.models import (
 from procurement.services import update_delivery
 from suppliers.models import Producer, ProducerCommodity
 from warehousing import services as wh
-from warehousing.models import InventoryMovement
+from warehousing.models import InventoryMovement, StockLot, StorageLocation
 
 pytestmark = pytest.mark.django_db
 
@@ -145,17 +146,114 @@ def _add_member(ctx, make_user_fixture, email, system_key):
     return user
 
 
-def test_warehouse_location_uniqueness_and_archive(ctx):
+def test_warehouse_location_uniqueness(ctx):
     with pytest.raises(ValidationError):
         wh.create_warehouse(ctx["user"], ctx["org_id"], {"code": "WH1", "name": "Dup"})
     with pytest.raises(ValidationError):
         wh.create_location(
             ctx["user"], ctx["org_id"], ctx["warehouse_id"], {"code": "A1", "name": "Dup"}
         )
-    updated = wh.update_warehouse(
+
+
+def test_stocklot_unique_and_immutable_per_receipt(ctx):
+    receipt = _receive(ctx, "10")
+    lot = StockLot.objects.get(pk=receipt["lot_id"])
+    lot.received_date = "2026-12-21"
+    with pytest.raises(PermissionError):
+        lot.save()
+    with pytest.raises(PermissionError):
+        lot.delete()
+    with pytest.raises(IntegrityError), transaction.atomic():
+        StockLot.objects.create(
+            organisation_id=ctx["org_id"],
+            receipt_id=receipt["id"],
+            commodity_id=ctx["maize"].pk,
+            unit_id=ctx["kg"].pk,
+            received_date=DATE,
+        )
+    assert StockLot.objects.filter(receipt_id=receipt["id"]).count() == 1
+
+
+def test_location_archive_rejects_stock_and_open_count(ctx):
+    receipt = _receive(ctx, "10")
+    with pytest.raises(ValidationError) as exc:
+        wh.update_location(ctx["user"], ctx["org_id"], ctx["loc_a"], {"status": "archived"})
+    assert "stock" in str(exc.value).lower()
+    # Rejected archival leaves the location active and stock operations usable.
+    wh.create_issue(
+        ctx["user"],
+        ctx["org_id"],
+        {
+            "lot_id": receipt["lot_id"],
+            "location_id": ctx["loc_a"],
+            "quantity": "10",
+            "operation_date": DATE,
+        },
+    )
+    assert _balance(ctx, receipt["lot_id"], ctx["loc_a"]) == Decimal("0")
+    count = wh.create_count(ctx["user"], ctx["org_id"], {"location_id": ctx["loc_a"]})
+    with pytest.raises(ValidationError) as exc:
+        wh.update_location(ctx["user"], ctx["org_id"], ctx["loc_a"], {"status": "archived"})
+    assert "stock count" in str(exc.value).lower()
+    wh.cancel_count(
+        ctx["user"], ctx["org_id"], count["id"], {"cancellation_reason": "No count needed"}
+    )
+    archived = wh.update_location(ctx["user"], ctx["org_id"], ctx["loc_a"], {"status": "archived"})
+    assert archived["status"] == "archived"
+    with pytest.raises(ValidationError):
+        _receive(ctx, "1", loc=ctx["loc_a"])
+
+
+def test_warehouse_archive_requires_archived_locations(ctx):
+    with pytest.raises(ValidationError) as exc:
+        wh.update_warehouse(ctx["user"], ctx["org_id"], ctx["warehouse_id"], {"status": "archived"})
+    assert "active storage locations" in str(exc.value).lower()
+    locations = wh.list_locations(ctx["user"], ctx["org_id"], ctx["warehouse_id"])
+    assert {loc["status"] for loc in locations} == {"active"}
+
+    for loc_id in (ctx["loc_a"], ctx["loc_b"]):
+        wh.update_location(ctx["user"], ctx["org_id"], loc_id, {"status": "archived"})
+    archived = wh.update_warehouse(
         ctx["user"], ctx["org_id"], ctx["warehouse_id"], {"status": "archived"}
     )
-    assert updated["status"] == "archived"
+    assert archived["status"] == "archived"
+    with pytest.raises(ValidationError) as exc:
+        wh.create_location(
+            ctx["user"], ctx["org_id"], ctx["warehouse_id"], {"code": "C1", "name": "New Bay"}
+        )
+    assert "archived warehouse" in str(exc.value).lower()
+    with pytest.raises(ValidationError) as exc:
+        wh.update_location(ctx["user"], ctx["org_id"], ctx["loc_a"], {"status": "active"})
+    assert "warehouse is archived" in str(exc.value).lower()
+
+    reactivated_warehouse = wh.update_warehouse(
+        ctx["user"], ctx["org_id"], ctx["warehouse_id"], {"status": "active"}
+    )
+    assert reactivated_warehouse["status"] == "active"
+    locations = wh.list_locations(ctx["user"], ctx["org_id"], ctx["warehouse_id"])
+    assert {loc["status"] for loc in locations} == {"archived"}
+    reactivated_location = wh.update_location(
+        ctx["user"], ctx["org_id"], ctx["loc_a"], {"status": "active"}
+    )
+    assert reactivated_location["status"] == "active"
+    locations = {
+        loc["id"]: loc["status"]
+        for loc in wh.list_locations(ctx["user"], ctx["org_id"], ctx["warehouse_id"])
+    }
+    assert locations[ctx["loc_a"]] == "active"
+    assert locations[ctx["loc_b"]] == "archived"
+
+
+def test_warehouse_archive_rejects_stock_in_archived_location(ctx):
+    _receive(ctx, "5")
+    with tenant_context(ctx["org_id"], ctx["user"].pk, ctx["user"].email):
+        StorageLocation.objects.filter(pk__in=[ctx["loc_a"], ctx["loc_b"]]).update(
+            status="archived"
+        )
+    with pytest.raises(ValidationError) as exc:
+        wh.update_warehouse(ctx["user"], ctx["org_id"], ctx["warehouse_id"], {"status": "archived"})
+    assert "stock" in str(exc.value).lower()
+    assert wh.get_warehouse(ctx["user"], ctx["org_id"], ctx["warehouse_id"])["status"] == "active"
 
 
 def test_receipt_partial_over_receipt_and_lot_provenance(ctx):

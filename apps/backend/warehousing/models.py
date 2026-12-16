@@ -4,7 +4,9 @@ Balances are never stored: they are derived by summing signed
 ``InventoryMovement`` rows. Corrections are compensating ``reversal``
 movements only; posted movements are never edited or deleted (the
 runtime database role is additionally denied UPDATE/DELETE on the
-movement table in the initial migration).
+movement table in the initial migration). A stock receipt creates
+exactly one immutable ``StockLot``; model guards plus runtime grants
+and an UPDATE/DELETE trigger protect the lot table.
 """
 
 import uuid
@@ -225,11 +227,24 @@ class StockLot(models.Model):
 
     class Meta:
         ordering = ["-received_date", "-created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["receipt"], name="unique_lot_per_receipt"),
+        ]
         indexes = [
             models.Index(fields=["organisation", "commodity"], name="lot_org_comm_idx"),
             models.Index(fields=["organisation", "receipt"], name="lot_org_receipt_idx"),
             models.Index(fields=["organisation", "aggregation_batch"], name="lot_org_batch_idx"),
         ]
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None and StockLot.objects.filter(pk=self.pk).exists():
+            raise PermissionError("Stock lots are immutable after creation and cannot be updated.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise PermissionError(
+            "Stock lots cannot be deleted; correct stock with compensating movements."
+        )
 
 
 class MovementType(models.TextChoices):

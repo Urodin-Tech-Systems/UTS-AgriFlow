@@ -2,17 +2,24 @@
 
 Lock order (never reversed, no cycles with Phases 2-3):
   (1) procurement requirement row, (2) aggregation batch row(s) sorted,
-  (3) delivery row, (4) storage-location row(s) sorted by str(pk),
-  (5) stock header / stock-count row, (6) stock-lot row(s) sorted.
+  (3) delivery row, (4) warehouse row (warehouse/location lifecycle
+  only, always before its locations), (5) storage-location row(s)
+  sorted by str(pk), (6) stock header / stock-count row, (7) stock-lot
+  row(s) sorted.
 Receipt creation locks location(s) then the source row (collection or
 delivery) -- it never takes requirement/batch locks after location
 locks, and update_delivery (requirement->batch->delivery) reads
 receipts only after holding the delivery lock, so no cycle arises.
+Warehouse lifecycle locks use FOR NO KEY UPDATE so they stay compatible
+with the FOR KEY SHARE locks taken by stock operations' foreign-key
+checks on the warehouse row while those operations hold location locks.
 
 Every stock-affecting operation locks affected locations first, checks
 the open-count freeze, then re-derives balances/remaining quantities
 after locking. Reversals follow the same protocol and post
-compensating movements only.
+compensating movements only. Location and warehouse archival lock the
+warehouse row before the relevant location row(s) and only evaluate
+derived balances after those locks are held.
 """
 
 from decimal import Decimal
@@ -99,6 +106,77 @@ def _lock_lots(org_id, ids):
             raise ValidationError({"detail": "Unknown stock lot in this organisation."})
         out[str(lot.pk)] = lot
     return out
+
+
+def _lock_warehouse(org_id, warehouse_id):
+    w = (
+        Warehouse.objects.select_for_update(no_key=True)
+        .filter(pk=warehouse_id, organisation_id=org_id)
+        .first()
+    )
+    if w is None:
+        raise Http404("Warehouse not found in this organisation.")
+    return w
+
+
+def _lock_warehouse_locations(org_id, warehouse_id):
+    ids = StorageLocation.objects.filter(
+        organisation_id=org_id, warehouse_id=warehouse_id
+    ).values_list("pk", flat=True)
+    return list(_lock_locations(org_id, ids).values())
+
+
+def _location_has_stock(org_id, location_id):
+    rows = (
+        InventoryMovement.objects.filter(organisation_id=org_id, location_id=location_id)
+        .values("lot_id")
+        .annotate(total=Sum("quantity"))
+    )
+    return any(row["total"] for row in rows)
+
+
+def _assert_location_archivable(org_id, location):
+    if StockCount.objects.filter(
+        organisation_id=org_id, location_id=location.pk, status=CountStatus.OPEN
+    ).exists():
+        raise ValidationError(
+            {
+                "detail": (
+                    "Cannot archive storage location while a stock count is open. "
+                    "Complete or cancel the count first."
+                )
+            }
+        )
+    if _location_has_stock(org_id, location.pk):
+        raise ValidationError(
+            {
+                "detail": (
+                    "Cannot archive storage location while it holds stock. "
+                    "Transfer or issue all stock out first."
+                )
+            }
+        )
+
+
+def _assert_warehouse_archivable(org_id, locations):
+    if any(loc.status != RecordStatus.ARCHIVED for loc in locations):
+        raise ValidationError(
+            {
+                "detail": (
+                    "Cannot archive warehouse while active storage locations remain. "
+                    "Archive all locations first."
+                )
+            }
+        )
+    if any(_location_has_stock(org_id, loc.pk) for loc in locations):
+        raise ValidationError(
+            {
+                "detail": (
+                    "Cannot archive warehouse while stock remains in its locations. "
+                    "Transfer or issue all stock out first."
+                )
+            }
+        )
 
 
 def _check_not_frozen(org_id, location_ids):
@@ -440,13 +518,11 @@ def get_warehouse(user, org_id, warehouse_id):
 def update_warehouse(user, org_id, warehouse_id, data):
     require_permission(user, org_id, W_MANAGE)
     with tenant_context(org_id, user.pk, user.email):
-        w = (
-            Warehouse.objects.select_for_update()
-            .filter(organisation_id=org_id, pk=warehouse_id)
-            .first()
-        )
-        if w is None:
-            raise Http404("Warehouse not found in this organisation.")
+        w = _lock_warehouse(org_id, warehouse_id)
+        target_status = data.get("status", w.status)
+        if target_status == RecordStatus.ARCHIVED and w.status != RecordStatus.ARCHIVED:
+            locations = _lock_warehouse_locations(org_id, w.pk)
+            _assert_warehouse_archivable(org_id, locations)
         if "code" in data and data["code"] != w.code:
             if Warehouse.objects.filter(organisation_id=org_id, code=data["code"]).exists():
                 raise ValidationError({"code": ["This code already exists in your organisation."]})
@@ -487,9 +563,11 @@ def list_locations(user, org_id, warehouse_id):
 def create_location(user, org_id, warehouse_id, data):
     require_permission(user, org_id, W_MANAGE)
     with tenant_context(org_id, user.pk, user.email):
-        w = Warehouse.objects.filter(organisation_id=org_id, pk=warehouse_id).first()
-        if w is None:
-            raise Http404("Warehouse not found in this organisation.")
+        w = _lock_warehouse(org_id, warehouse_id)
+        if w.status != RecordStatus.ACTIVE:
+            raise ValidationError(
+                {"detail": "Cannot create a storage location in an archived warehouse."}
+            )
         code = (data.get("code") or "").strip() or _gen_code(org_id, StorageLocation, "LOC")
         if StorageLocation.objects.filter(organisation_id=org_id, code=code).exists():
             raise ValidationError({"code": ["This code already exists in your organisation."]})
@@ -516,6 +594,14 @@ def create_location(user, org_id, warehouse_id, data):
 def update_location(user, org_id, location_id, data):
     require_permission(user, org_id, W_MANAGE)
     with tenant_context(org_id, user.pk, user.email):
+        warehouse_id = (
+            StorageLocation.objects.filter(organisation_id=org_id, pk=location_id)
+            .values_list("warehouse_id", flat=True)
+            .first()
+        )
+        if warehouse_id is None:
+            raise Http404("Storage location not found in this organisation.")
+        w = _lock_warehouse(org_id, warehouse_id)
         loc = (
             StorageLocation.objects.select_for_update()
             .filter(organisation_id=org_id, pk=location_id)
@@ -523,6 +609,18 @@ def update_location(user, org_id, location_id, data):
         )
         if loc is None:
             raise Http404("Storage location not found in this organisation.")
+        target_status = data.get("status", loc.status)
+        if target_status == RecordStatus.ACTIVE and w.status != RecordStatus.ACTIVE:
+            raise ValidationError(
+                {
+                    "detail": (
+                        "Cannot reactivate a storage location while its warehouse is archived. "
+                        "Reactivate the warehouse first."
+                    )
+                }
+            )
+        if target_status == RecordStatus.ARCHIVED and loc.status != RecordStatus.ARCHIVED:
+            _assert_location_archivable(org_id, loc)
         if "code" in data and data["code"] != loc.code:
             if StorageLocation.objects.filter(organisation_id=org_id, code=data["code"]).exists():
                 raise ValidationError({"code": ["This code already exists in your organisation."]})
