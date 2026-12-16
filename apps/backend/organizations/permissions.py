@@ -18,6 +18,11 @@ PERMISSIONS = {
     "procurement.manage": "Manage procurement requirements, sourcing and deliveries",
     "aggregation.view": "View aggregation batches and collections",
     "aggregation.manage": "Manage aggregation batches and record collections",
+    "inventory.view": "View stock balances, lots and movements",
+    "inventory.manage": "Receive, transfer, issue and reverse normal warehouse operations",
+    "inventory.adjust": "Adjust stock and complete or cancel stock counts",
+    "warehouse.view": "View warehouses and storage locations",
+    "warehouse.manage": "Create and manage warehouses and storage locations",
 }
 
 ALL_PERMISSIONS = sorted(PERMISSIONS)
@@ -40,6 +45,10 @@ SYSTEM_ROLES = {
             "production.view",
             "procurement.view",
             "aggregation.view",
+            "inventory.view",
+            "inventory.adjust",
+            "warehouse.view",
+            "warehouse.manage",
         ],
     ),
     "procurement_officer": (
@@ -69,10 +78,20 @@ SYSTEM_ROLES = {
     ),
     "warehouse_officer": (
         "Warehouse Officer",
-        ["member.list", "catalogue.view", "aggregation.view"],
+        [
+            "member.list",
+            "catalogue.view",
+            "aggregation.view",
+            "inventory.view",
+            "inventory.manage",
+            "warehouse.view",
+        ],
     ),
     "finance_officer": ("Finance Officer", ["audit.view"]),
-    "logistics_officer": ("Logistics Officer", ["member.list", "aggregation.view"]),
+    "logistics_officer": (
+        "Logistics Officer",
+        ["member.list", "aggregation.view", "inventory.view"],
+    ),
     "analyst": (
         "Analyst",
         [
@@ -83,6 +102,7 @@ SYSTEM_ROLES = {
             "production.view",
             "procurement.view",
             "aggregation.view",
+            "inventory.view",
         ],
     ),
     "general_member": (
@@ -94,6 +114,7 @@ SYSTEM_ROLES = {
             "production.view",
             "procurement.view",
             "aggregation.view",
+            "inventory.view",
         ],
     ),
 }
