@@ -422,3 +422,152 @@ export interface CollectionRecordInput {
   outcome?: string;
   notes?: string;
 }
+
+// --- Phase 4: warehouses and inventory ---
+
+export interface Warehouse {
+  id: string;
+  organisation_id: string;
+  code: string;
+  name: string;
+  address: string;
+  status: string;
+  notes: string;
+  capacity_quantity: string | null;
+  capacity_unit_id: string | null;
+  capacity_unit_code: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface StorageLocation {
+  id: string;
+  organisation_id: string;
+  warehouse_id: string;
+  warehouse_code: string | null;
+  warehouse_name: string | null;
+  code: string;
+  name: string;
+  zone: string;
+  status: string;
+  notes: string;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface EligibleSource {
+  source_type: string;
+  source_id: string;
+  source_collection_id: string | null;
+  source_delivery_id: string | null;
+  quantity: string;
+  remaining_quantity: string;
+  commodity_id: string | null;
+  commodity_code: string | null;
+  unit_id: string;
+  unit_code: string | null;
+  grade_id: string | null;
+  date: string | null;
+  batch_reference: string | null;
+  producer_name: string | null;
+}
+
+export interface StockBalance {
+  lot_id: string;
+  location_id: string;
+  location_code: string;
+  warehouse_id: string;
+  warehouse_code: string | null;
+  commodity_id: string;
+  commodity_code: string | null;
+  commodity_name: string | null;
+  grade_id: string | null;
+  grade_name: string | null;
+  unit_id: string;
+  unit_code: string | null;
+  aggregation_batch_id: string | null;
+  aggregation_batch_reference: string | null;
+  quantity_on_hand: string;
+  available_quantity: string;
+}
+
+export interface InventoryMovement {
+  id: string;
+  organisation_id: string;
+  lot_id: string;
+  location_id: string;
+  location_code: string | null;
+  movement_type: string;
+  quantity: string;
+  receipt_id: string | null;
+  transfer_id: string | null;
+  issue_id: string | null;
+  adjustment_id: string | null;
+  count_line_id: string | null;
+  reversal_of_id: string | null;
+  reason: string;
+  created_at: string | null;
+}
+
+export interface StockLot {
+  id: string;
+  organisation_id: string;
+  commodity_id: string;
+  commodity_name: string | null;
+  commodity_code: string | null;
+  grade_id: string | null;
+  grade_name: string | null;
+  unit_id: string;
+  unit_code: string | null;
+  aggregation_batch_id: string | null;
+  aggregation_batch_reference: string | null;
+  received_date: string | null;
+  total_balance: string;
+  provenance: Record<string, unknown>;
+  movements?: InventoryMovement[];
+}
+
+export interface StockHeader {
+  id: string;
+  organisation_id: string;
+  reference: string;
+  lot_id: string | null;
+  quantity: string;
+  status: string;
+  notes: string;
+  created_at: string | null;
+  reversal_reason: string;
+  reversed_at: string | null;
+  [key: string]: unknown;
+}
+
+export type StockReceipt = StockHeader;
+export type StockTransfer = StockHeader;
+export type StockIssue = StockHeader;
+export type StockAdjustment = StockHeader;
+
+export interface StockCountLine {
+  id: string;
+  lot_id: string;
+  commodity_code: string | null;
+  unit_code: string | null;
+  system_quantity: string;
+  counted_quantity: string | null;
+  variance_quantity: string | null;
+}
+
+export interface StockCount {
+  id: string;
+  organisation_id: string;
+  reference: string;
+  warehouse_id: string;
+  location_id: string;
+  location_code: string | null;
+  status: string;
+  notes: string;
+  lines: StockCountLine[];
+  cancellation_reason: string;
+  created_at: string | null;
+  completed_at: string | null;
+  cancelled_at: string | null;
+}
