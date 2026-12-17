@@ -1,9 +1,14 @@
+"""Identity email orchestration backed by the durable email outbox."""
+
+from urllib.parse import urlencode
+
 from django.conf import settings
 from django.contrib.sessions.models import Session
-from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
 
+from identity.email import enqueue_email
+from identity.email_templates import transactional_message
 from identity.models import (
     EMAIL_VERIFICATION_TTL,
     PASSWORD_RESET_TTL,
@@ -12,21 +17,43 @@ from identity.models import (
 )
 
 
-def _send(user, purpose, ttl, subject, body_template):
-    _token, raw = AuthToken.create_for_user(user, purpose, ttl)
-    body = body_template.format(token=raw, front_base=settings.FRONTEND_BASE_URL)
-    send_mail(subject, body, settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=True)
+def _send(user, purpose, ttl, subject, heading, intro, path, action_label, expiry, next_path=None):
+    token, raw = AuthToken.create_for_user(user, purpose, ttl)
+    query = {"token": raw}
+    if next_path:
+        query["next"] = next_path
+    action_url = f"{settings.FRONTEND_BASE_URL.rstrip('/')}{path}?{urlencode(query)}"
+    text, html = transactional_message(
+        heading=heading,
+        intro=intro,
+        action_url=action_url,
+        action_label=action_label,
+        expiry=expiry,
+        footer="If you did not request this message, you can safely ignore it.",
+    )
+    enqueue_email(
+        recipient=user.email,
+        subject=subject,
+        text_body=f"{text}\n\n{raw}",
+        html_body=html,
+        category=purpose,
+        dedupe_key=f"identity:{token.pk}",
+    )
     return raw
 
 
-def send_verification_email(user):
+def send_verification_email(user, next_path=None):
     return _send(
         user,
         AuthTokenPurpose.EMAIL_VERIFICATION,
         EMAIL_VERIFICATION_TTL,
         "Verify your AgriFlow email",
-        "Verify your AgriFlow account email using this token (valid 24 hours):\n\n"
-        "{token}\n\nIf you did not create this account, ignore this message.\n{front_base}",
+        "Verify your email address",
+        "Complete your AgriFlow account setup by confirming this email address.",
+        "/verify-email",
+        "Verify email",
+        "This verification link expires in 24 hours.",
+        next_path=next_path,
     )
 
 
@@ -36,8 +63,11 @@ def send_password_reset_email(user):
         AuthTokenPurpose.PASSWORD_RESET,
         PASSWORD_RESET_TTL,
         "Reset your AgriFlow password",
-        "Reset your AgriFlow password using this token (valid 1 hour):\n\n"
-        "{token}\n\nIf you did not request this, ignore this message.\n{front_base}",
+        "Reset your password",
+        "Use the secure link below to choose a new AgriFlow password.",
+        "/reset-password",
+        "Reset password",
+        "This password reset link expires in 1 hour.",
     )
 
 

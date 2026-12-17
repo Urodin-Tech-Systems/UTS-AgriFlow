@@ -2,16 +2,19 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
+from identity.throttling import auth_attempt_allowed
 from organizations import services
 from organizations.models import MembershipStatus, OrganisationStatus
 from organizations.permissions import PERMISSIONS
 from organizations.serializers import (
     AssignRoleSerializer,
+    EmailDomainSerializer,
     InvitationAcceptSerializer,
     InvitationCreateSerializer,
+    InvitationInspectSerializer,
     OrganisationCreateSerializer,
     OrganisationUpdateSerializer,
     RoleSerializer,
@@ -233,3 +236,54 @@ def role_detail(request, organisation_id, role_id):
 @permission_classes([IsAuthenticated])
 def audit_list(request, organisation_id):
     return Response(services.list_audit_events(request.user, organisation_id))
+
+
+@extend_schema(request=InvitationInspectSerializer, responses={200: OpenApiTypes.OBJECT})
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def inspect_invitation(request):
+    serializer = InvitationInspectSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    email = serializer.validated_data["email"]
+    client_ip = request.META.get("REMOTE_ADDR", "unknown")
+    if not auth_attempt_allowed("invitation-inspect", client_ip, email, 10):
+        return Response({"detail": "Too many attempts."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+    result = services.inspect_invitation(email, serializer.validated_data["token"])
+    return Response(result)
+
+
+@extend_schema(responses={200: OpenApiTypes.OBJECT})
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def invitation_list(request, organisation_id):
+    return Response(services.list_invitations(request.user, organisation_id))
+
+
+@extend_schema(request=None, responses={200: OpenApiTypes.OBJECT})
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def invitation_revoke(request, organisation_id, invitation_id):
+    return Response(services.revoke_invitation(request.user, organisation_id, invitation_id))
+
+
+@extend_schema(
+    request=EmailDomainSerializer, responses={200: OpenApiTypes.OBJECT, 201: OpenApiTypes.OBJECT}
+)
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def email_domain_list_create(request, organisation_id):
+    if request.method == "GET":
+        return Response(services.list_email_domains(request.user, organisation_id))
+    serializer = EmailDomainSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    result = services.verify_domain(
+        request.user, organisation_id, serializer.validated_data["domain"]
+    )
+    return Response(result, status=status.HTTP_201_CREATED)
+
+
+@extend_schema(request=None, responses={200: OpenApiTypes.OBJECT})
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def email_domain_complete_verification(request, organisation_id, domain_id):
+    return Response(services.complete_domain_verification(request.user, organisation_id, domain_id))

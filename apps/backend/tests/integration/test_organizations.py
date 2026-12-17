@@ -2,10 +2,12 @@
 
 import re
 import uuid
+from unittest.mock import patch
 
 import pytest
 from django.core import mail
 
+from organizations.models import EmailDomain
 from tests.conftest import extract_token_from_outbox
 
 pytestmark = pytest.mark.django_db
@@ -249,9 +251,9 @@ def test_owner_can_assign_and_remove_role(api_client, make_user):
     ``organisation_id`` kwarg that ``record_audit`` did not accept,
     returning HTTP 500 on the success path."""
     owner = _verified_client(api_client, make_user, "assigner@example.test")
-    org_id = api_client.post(
-        "/api/v1/organisations", {"name": "Assign Org"}, format="json"
-    ).json()["id"]
+    org_id = api_client.post("/api/v1/organisations", {"name": "Assign Org"}, format="json").json()[
+        "id"
+    ]
     api_client.post(
         f"/api/v1/organisations/{org_id}/invitations",
         {"email": "assignee@example.test"},
@@ -299,3 +301,149 @@ def test_openapi_schema_served_under_v1(api_client):
     assert "/api/v1/auth/login" in paths
     assert "/api/v1/organisations" in paths
     assert re.search(r"api/v1", api_client.get("/api/v1/docs/").content.decode(), re.I)
+
+
+def test_invited_registration_requires_verified_email_before_membership(api_client, make_user):
+    _verified_client(api_client, make_user, "phase5-owner@example.test")
+    org_id = api_client.post(
+        "/api/v1/organisations", {"name": "Phase Five Invite"}, format="json"
+    ).json()["id"]
+    invite = api_client.post(
+        f"/api/v1/organisations/{org_id}/invitations",
+        {"email": "phase5-new-user@example.test"},
+        format="json",
+    )
+    assert invite.status_code == 201
+    invitation_token = extract_token_from_outbox(0)
+
+    api_client.force_authenticate(user=None)
+    registered = api_client.post(
+        "/api/v1/auth/register",
+        {
+            "email": "phase5-new-user@example.test",
+            "password": "AgriFlow-Test-42!",
+            "full_name": "Phase Five Invitee",
+            "invitation_token": invitation_token,
+        },
+        format="json",
+    )
+    assert registered.status_code == 201
+    assert registered.json()["invitation_pending"] is True
+    verification_token = extract_token_from_outbox(1)
+
+    from identity.models import User
+
+    invitee = User.objects.get(email="phase5-new-user@example.test")
+    api_client.force_authenticate(user=invitee)
+    denied = api_client.post(
+        "/api/v1/invitations/accept", {"token": invitation_token}, format="json"
+    )
+    assert denied.status_code == 403
+
+    api_client.force_authenticate(user=None)
+    verified = api_client.post(
+        "/api/v1/auth/verify-email", {"token": verification_token}, format="json"
+    )
+    assert verified.status_code == 200
+    invitee.refresh_from_db()
+    api_client.force_authenticate(user=invitee)
+    accepted = api_client.post(
+        "/api/v1/invitations/accept", {"token": invitation_token}, format="json"
+    )
+    assert accepted.status_code == 201
+    assert accepted.json()["organisation_id"] == org_id
+
+
+def test_public_invitation_inspection_and_management(api_client, make_user):
+    owner = _verified_client(api_client, make_user, "phase5-admin@example.test")
+    org_id = api_client.post(
+        "/api/v1/organisations", {"name": "Invitation Management"}, format="json"
+    ).json()["id"]
+    created = api_client.post(
+        f"/api/v1/organisations/{org_id}/invitations",
+        {"email": "review-invite@example.test"},
+        format="json",
+    )
+    assert created.status_code == 201
+    token = extract_token_from_outbox(0)
+
+    api_client.force_authenticate(user=None)
+    inspected = api_client.post(
+        "/api/v1/invitations/inspect",
+        {"email": "review-invite@example.test", "token": token},
+        format="json",
+    )
+    assert inspected.status_code == 200
+    assert inspected.json()["organisation"]["name"] == "Invitation Management"
+
+    api_client.force_authenticate(user=owner)
+    listed = api_client.get(f"/api/v1/organisations/{org_id}/invitations/list")
+    assert listed.status_code == 200
+    assert listed.json()[0]["email"] == "review-invite@example.test"
+    revoked = api_client.post(
+        f"/api/v1/organisations/{org_id}/invitations/{created.json()['id']}/revoke",
+        format="json",
+    )
+    assert revoked.status_code == 200
+    assert revoked.json()["status"] == "revoked"
+
+    api_client.force_authenticate(user=make_user(email="phase5-admin2@example.test"))
+    # The second user is not an organisation member and cannot manage invitations.
+    assert api_client.get(f"/api/v1/organisations/{org_id}/invitations/list").status_code == 403
+
+
+def test_organisation_email_domain_challenge_is_dns_only(api_client, make_user):
+    _verified_client(api_client, make_user, "domain-owner@example.test")
+    org_id = api_client.post(
+        "/api/v1/organisations", {"name": "Domain Owner"}, format="json"
+    ).json()["id"]
+    response = api_client.post(
+        f"/api/v1/organisations/{org_id}/email-domains",
+        {"domain": "Example.ORG"},
+        format="json",
+    )
+    assert response.status_code == 201
+    payload = response.json()
+    assert payload["domain"] == "example.org"
+    assert payload["record_type"] == "TXT"
+    assert payload["record_name"] == "_agriflow-verification.example.org"
+    assert payload["record_value"].startswith("agriflow-verification=")
+    domains = api_client.get(f"/api/v1/organisations/{org_id}/email-domains")
+    assert domains.status_code == 200
+    assert domains.json()[0]["verified"] is False
+    domain_row = EmailDomain.objects.get(domain="example.org")
+    assert domain_row.verified_by is None
+
+    class TxtAnswer:
+        strings = [payload["record_value"].encode("utf-8")]
+
+    with patch("dns.resolver.resolve", return_value=[TxtAnswer()]):
+        verified = api_client.post(
+            f"/api/v1/organisations/{org_id}/email-domains/{payload['id']}/verify",
+            format="json",
+        )
+    assert verified.status_code == 200
+    domain_row.refresh_from_db()
+    assert domain_row.verified_at is not None
+    assert domain_row.verified_by_id is not None
+    assert domain_row.challenge_token_hash == ""
+    assert domain_row.challenge_expires_at is None
+
+    invalid = api_client.post(
+        f"/api/v1/organisations/{org_id}/email-domains",
+        {"domain": "invalid-example.net"},
+        format="json",
+    )
+    assert invalid.status_code == 201
+    invalid_payload = invalid.json()
+
+    class InvalidTxtAnswer:
+        strings = [b"agriflow-verification=wrong-token"]
+
+    with patch("dns.resolver.resolve", return_value=[InvalidTxtAnswer()]):
+        rejected = api_client.post(
+            f"/api/v1/organisations/{org_id}/email-domains/{invalid_payload['id']}/verify",
+            format="json",
+        )
+    assert rejected.status_code == 400
+    assert EmailDomain.objects.get(domain="invalid-example.net").verified_at is None

@@ -57,6 +57,27 @@ urlpatterns = [
         name="invitation-create",
     ),
     path("invitations/accept", views.accept_invitation, name="invitation-accept"),
+    path("invitations/inspect", views.inspect_invitation, name="invitation-inspect"),
+    path(
+        "organisations/<uuid:organisation_id>/invitations/list",
+        views.invitation_list,
+        name="invitation-list",
+    ),
+    path(
+        "organisations/<uuid:organisation_id>/invitations/<uuid:invitation_id>/revoke",
+        views.invitation_revoke,
+        name="invitation-revoke",
+    ),
+    path(
+        "organisations/<uuid:organisation_id>/email-domains",
+        views.email_domain_list_create,
+        name="email-domain-list-create",
+    ),
+    path(
+        "organisations/<uuid:organisation_id>/email-domains/<uuid:domain_id>/verify",
+        views.email_domain_complete_verification,
+        name="email-domain-verify",
+    ),
     path(
         "organisations/<uuid:organisation_id>/roles",
         views.role_list_create,

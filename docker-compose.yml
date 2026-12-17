@@ -43,17 +43,102 @@ services:
       POSTGRES_OWNER_USER: agriflow_owner
       POSTGRES_OWNER_PASSWORD: ${POSTGRES_OWNER_PASSWORD:-change-me-owner-dev-only}
       REDIS_URL: redis://redis:6379/0
+      REDIS_CACHE_URL: redis://redis:6379/1
+      AUTH_RATE_LIMIT_REQUIRE_SHARED_CACHE: "true"
+      AUTH_RATE_LIMIT_FAIL_OPEN: "false"
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-dev-only-insecure-change-me}
       DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
     ports:
       - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 40s
     depends_on:
       db:
         condition: service_healthy
       redis:
         condition: service_healthy
     command: ["sh", "-c", "POSTGRES_USER=$${POSTGRES_OWNER_USER} POSTGRES_PASSWORD=$${POSTGRES_OWNER_PASSWORD} python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:8000"]
+  celery-worker:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/backend.Dockerfile
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-agriflow}
+      POSTGRES_USER: ${POSTGRES_APP_USER:-agriflow_app}
+      POSTGRES_PASSWORD: ${POSTGRES_APP_PASSWORD:-change-me-app-dev-only}
+      REDIS_URL: redis://redis:6379/0
+      REDIS_CACHE_URL: redis://redis:6379/1
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-dev-only-insecure-change-me}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-django}
+      EMAIL_BACKEND: ${EMAIL_BACKEND:-django.core.mail.backends.smtp.EmailBackend}
+      DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-AgriFlow <no-reply@example.invalid>}
+      EMAIL_HOST: ${EMAIL_HOST:-localhost}
+      EMAIL_PORT: ${EMAIL_PORT:-587}
+      EMAIL_HOST_USER: ${EMAIL_HOST_USER:-}
+      EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+      EMAIL_USE_TLS: ${EMAIL_USE_TLS:-true}
+      EMAIL_USE_SSL: ${EMAIL_USE_SSL:-false}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:3000}
+      AUTH_RATE_LIMIT_REQUIRE_SHARED_CACHE: "true"
+      AUTH_RATE_LIMIT_FAIL_OPEN: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    command: ["celery", "-A", "config", "worker", "--loglevel=INFO"]
+
+  celery-beat:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/backend.Dockerfile
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-agriflow}
+      POSTGRES_USER: ${POSTGRES_APP_USER:-agriflow_app}
+      POSTGRES_PASSWORD: ${POSTGRES_APP_PASSWORD:-change-me-app-dev-only}
+      REDIS_URL: redis://redis:6379/0
+      REDIS_CACHE_URL: redis://redis:6379/1
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-dev-only-insecure-change-me}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-django}
+      EMAIL_BACKEND: ${EMAIL_BACKEND:-django.core.mail.backends.smtp.EmailBackend}
+      DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-AgriFlow <no-reply@example.invalid>}
+      EMAIL_HOST: ${EMAIL_HOST:-localhost}
+      EMAIL_PORT: ${EMAIL_PORT:-587}
+      EMAIL_HOST_USER: ${EMAIL_HOST_USER:-}
+      EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+      EMAIL_USE_TLS: ${EMAIL_USE_TLS:-true}
+      EMAIL_USE_SSL: ${EMAIL_USE_SSL:-false}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:3000}
+      AUTH_RATE_LIMIT_REQUIRE_SHARED_CACHE: "true"
+      AUTH_RATE_LIMIT_FAIL_OPEN: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    command: ["celery", "-A", "config", "beat", "--loglevel=INFO"]
+
   frontend:
     profiles: ["app"]
     build:

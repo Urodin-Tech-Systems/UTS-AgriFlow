@@ -1,3 +1,5 @@
+from urllib.parse import urlencode
+
 from django.contrib.auth import authenticate, login, logout
 from django.middleware.csrf import get_token
 from django.utils import timezone
@@ -70,8 +72,13 @@ def register(request):
     serializer = RegisterSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
+    invitation_token = data.get("invitation_token")
     if not auth_attempt_allowed("register", _client_ip(request), data["email"], 10):
         return Response({"detail": "Too many attempts."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+    if invitation_token:
+        from organizations.services import validate_invitation_for_email
+
+        validate_invitation_for_email(data["email"], invitation_token)
     if User.objects.filter(email=data["email"]).exists():
         return Response(
             {"email": ["An account with this email already exists."]},
@@ -80,9 +87,16 @@ def register(request):
     user = User.objects.create_user(
         email=data["email"], password=data["password"], full_name=data.get("full_name", "")
     )
-    send_verification_email(user)
+    next_path = (
+        "/accept-invitation?" + urlencode({"token": invitation_token, "email": data["email"]})
+        if invitation_token
+        else None
+    )
+    send_verification_email(user, next_path=next_path)
     _audit_global("auth.registered", actor=user, target_id=str(user.pk))
-    return Response(_user_dict(user), status=status.HTTP_201_CREATED)
+    result = _user_dict(user)
+    result["invitation_pending"] = bool(invitation_token)
+    return Response(result, status=status.HTTP_201_CREATED)
 
 
 @extend_schema(request=LoginSerializer, responses={200: OpenApiTypes.OBJECT})
@@ -137,6 +151,8 @@ def me(request):
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def verify_email(request):
+    if not auth_attempt_allowed("verify-email", _client_ip(request), "", 20):
+        return Response({"detail": "Too many attempts."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
     serializer = TokenSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     token = AuthToken.consume(
@@ -154,6 +170,8 @@ def verify_email(request):
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def resend_verification(request):
+    if not auth_attempt_allowed("resend-verification", _client_ip(request), request.user.email, 5):
+        return Response({"detail": "Too many attempts."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
     if not request.user.is_verified:
         send_verification_email(request.user)
     return Response(status=status.HTTP_204_NO_CONTENT)
@@ -179,6 +197,8 @@ def password_reset_request(request):
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def password_reset_confirm(request):
+    if not auth_attempt_allowed("password-reset-confirm", _client_ip(request), "", 10):
+        return Response({"detail": "Too many attempts."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
     serializer = PasswordResetConfirmSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     token = AuthToken.consume(serializer.validated_data["token"], AuthTokenPurpose.PASSWORD_RESET)

@@ -51,3 +51,12 @@ def parse_uuid(value, field="id"):
         return uuid.UUID(str(value))
     except (ValueError, TypeError):
         raise serializers.ValidationError({field: ["Invalid identifier."]}) from None
+
+
+class InvitationInspectSerializer(serializers.Serializer):
+    email = EmailField()
+    token = serializers.CharField(write_only=True)
+
+
+class EmailDomainSerializer(serializers.Serializer):
+    domain = serializers.CharField(max_length=253)

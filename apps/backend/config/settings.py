@@ -153,3 +153,44 @@ CELERY_TASK_ALWAYS_EAGER = os.environ.get("CELERY_TASK_ALWAYS_EAGER", "false").l
     "true",
     "yes",
 }
+
+# Transactional email transport. Provider credentials are environment-only.
+EMAIL_PROVIDER = os.environ.get("EMAIL_PROVIDER", "django").strip().lower()
+EMAIL_TIMEOUT = int(os.environ.get("EMAIL_TIMEOUT", "15"))
+BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "")
+RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
+
+# Shared authentication throttling: Redis when REDIS_URL is configured;
+# local-memory cache is deliberately development-only.
+REDIS_URL = os.environ.get("REDIS_URL")
+REDIS_CACHE_URL = os.environ.get("REDIS_CACHE_URL") or REDIS_URL
+if REDIS_CACHE_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": REDIS_CACHE_URL,
+            "KEY_PREFIX": "agriflow",
+            "TIMEOUT": 900,
+        }
+    }
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "agriflow-auth-throttle",
+            "TIMEOUT": 900,
+        }
+    }
+AUTH_RATE_LIMIT_FAIL_OPEN = os.environ.get(
+    "AUTH_RATE_LIMIT_FAIL_OPEN", "true" if DEBUG else "false"
+).lower() in {"1", "true", "yes"}
+AUTH_RATE_LIMIT_REQUIRE_SHARED_CACHE = os.environ.get(
+    "AUTH_RATE_LIMIT_REQUIRE_SHARED_CACHE", "false"
+).lower() in {"1", "true", "yes"}
+
+CELERY_BEAT_SCHEDULE = {
+    "recover-email-outbox-every-minute": {
+        "task": "identity.sweep_email_outbox",
+        "schedule": 60.0,
+    },
+}

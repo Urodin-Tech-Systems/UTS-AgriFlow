@@ -38,9 +38,9 @@ Technology versions and dependencies will be pinned after compatibility review. 
 
 ## Development status
 
-**Current milestone: Phase 0 — Product discovery and engineering foundation.**
+**Current milestone: Phase 5 — Identity & Account Communication Enhancements.**
 
-The repository scaffold and architecture baseline are being established. A folder or placeholder is not evidence that a feature is implemented.
+Phases 0–4 are implemented and merged. Phase 5 is being developed on feat/phase5-identity-communication; it adds transactional email infrastructure, shared authentication throttling, optional organisation-domain verification, and invitation-aware onboarding. Phase 5 is not yet merged or released. Its implementation and outstanding verification gates are recorded in [PROJECT_STATUS.md](PROJECT_STATUS.md) and [the Phase 5 implementation report](docs/development/PHASE5-IDENTITY-COMMUNICATION-IMPLEMENTATION.md).
 
 Development follows:
 
@@ -48,11 +48,9 @@ Development follows:
 
 See [AGENTS.md](AGENTS.md), [project status](PROJECT_STATUS.md), and [implementation log](IMPLEMENTATION_LOG.md).
 
-Phase 1 PR-A backend implementation report: [docs/development/PHASE1-PR-A-IMPLEMENTATION-REPORT.md](docs/development/PHASE1-PR-A-IMPLEMENTATION-REPORT.md).
-
 ## Getting started
 
-Phase 0 foundation is implemented on branch `feat/phase0-foundation`: minimal Django API skeleton (health + OpenAPI), minimal Next.js shell, Docker Compose (PostgreSQL/Redis, app services under the `app` profile), and GitHub Actions CI. No business modules are implemented yet.
+Use the environment and local setup instructions in [docs/development/LOCAL-SETUP.md](docs/development/LOCAL-SETUP.md). The current Compose stack includes PostgreSQL and Redis, with backend, frontend, Celery worker and Celery beat services under the app profile. Configure real email provider credentials only through deployment environment variables or secrets; .env.example contains placeholders only.
 
 ```bash
 cp .env.example .env        # placeholders only — synthetic data only

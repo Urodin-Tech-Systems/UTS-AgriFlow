@@ -19,7 +19,7 @@ function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
   const { setUser } = useAuth();
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(params.get("email") ?? "");
   const [password, setPassword] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
