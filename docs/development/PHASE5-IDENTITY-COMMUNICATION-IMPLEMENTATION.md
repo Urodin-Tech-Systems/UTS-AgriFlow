@@ -1,9 +1,9 @@
-﻿# Phase 5 â€” Identity & Account Communication Implementation
+# Phase 5 — Identity & Account Communication Implementation
 
 **Date:** 2026-12-17
 **Branch:** `feat/phase5-identity-communication`
 **Base:** `origin/main` at `64a0141`
-**State:** Implementation in progress; not merged and not yet released.
+**State:** Draft PR #9 open; GitHub CI in progress; not merged.
 
 ## Scope delivered in this implementation pass
 
@@ -46,11 +46,11 @@
 
 ## API additions
 
-- `POST /api/v1/invitations/inspect` â€” public invitation inspection by invited email and token (rate-limited).
-- `GET /api/v1/organisations/{id}/invitations/list` â€” list invitations.
-- `POST /api/v1/organisations/{id}/invitations/{invitation_id}/revoke` â€” revoke pending invitation.
-- `GET|POST /api/v1/organisations/{id}/email-domains` â€” list domains or create a DNS challenge.
-- `POST /api/v1/organisations/{id}/email-domains/{domain_id}/verify` â€” verify the DNS challenge.
+- `POST /api/v1/invitations/inspect` — public invitation inspection by invited email and token (rate-limited).
+- `GET /api/v1/organisations/{id}/invitations/list` — list invitations.
+- `POST /api/v1/organisations/{id}/invitations/{invitation_id}/revoke` — revoke pending invitation.
+- `GET|POST /api/v1/organisations/{id}/email-domains` — list domains or create a DNS challenge.
+- `POST /api/v1/organisations/{id}/email-domains/{domain_id}/verify` — verify the DNS challenge.
 - `POST /api/v1/auth/register` accepts optional `invitation_token`.
 
 All organisation operations remain behind existing membership/permission checks and tenant context. Architecture decisions are recorded in ADR-0015.
@@ -92,7 +92,7 @@ The Compose backend now has an HTTP health check; Celery worker and beat wait fo
 - Docker Compose runtime validation of backend, Celery worker, Celery beat, Redis and PostgreSQL.
 - Live SMTP/Brevo/Resend delivery and DNS TXT verification using a controlled domain.
 - Authenticated browser walkthrough of new registration, verification, invitation acceptance, invitation revocation and domain management.
-- GitHub CI after push.
+- Review GitHub CI on draft PR #9 after all checks complete.
 
 The Docker CLI is installed, but the Docker Desktop Linux engine was not running during this implementation pass. Compose syntax was validated; containers were not started. No live email provider credentials or real DNS domain were available, so no live delivery or DNS verification is claimed.
 
