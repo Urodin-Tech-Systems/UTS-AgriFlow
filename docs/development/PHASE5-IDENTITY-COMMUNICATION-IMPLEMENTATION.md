@@ -98,4 +98,4 @@ The Docker CLI is installed, but the Docker Desktop Linux engine was not running
 
 ## Release state
 
-No Phase 5 commit, push, PR or merge has been made in this pass. The feature branch is isolated from `main`; the recovery stash remains preserved. PR #8 and the Phase 4 merge history have not been modified.
+Committed as d5c2e5e, with documentation follow-ups 036d6e5 and 063cdcc, pushed to origin, and opened as draft PR #9 targeting main. GitHub CI is running. The recovery stash remains preserved; PR #8 and the Phase 4 merge history have not been modified. PR #9 has not been merged.
