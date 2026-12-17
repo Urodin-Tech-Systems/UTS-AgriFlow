@@ -264,6 +264,15 @@ def update_batch(user, organisation_id, batch_id, data):
             ).exists()
         ):
             raise ValidationError(changing)
+        if changing:
+            # Phase 4 guardrail: a stock lot fixes commodity/unit at
+            # receipt; changing the batch would strand that lot.
+            from warehousing.models import StockLot
+
+            if StockLot.objects.filter(
+                organisation_id=organisation_id, aggregation_batch=batch
+            ).exists():
+                raise ValidationError(changing)
         if "commodity_id" in data:
             batch.commodity = _resolve_active_commodity(data.pop("commodity_id"))
         if "unit_id" in data:

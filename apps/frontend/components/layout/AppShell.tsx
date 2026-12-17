@@ -15,10 +15,12 @@ const NAV = [
   { href: "/app/producers", label: "Producers & suppliers" },
   { href: "/app/procurement", label: "Procurement" },
   { href: "/app/aggregation", label: "Aggregation" },
+  { href: "/app/warehouses", label: "Warehouses" },
+  { href: "/app/inventory", label: "Inventory" },
   { href: "/app/profile", label: "My profile" },
 ] as const;
 
-const PLANNED = ["Marketplace", "Inventory & warehousing", "Logistics", "Finance"] as const;
+const PLANNED = ["Marketplace", "Logistics", "Finance"] as const;
 
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname() ?? "";

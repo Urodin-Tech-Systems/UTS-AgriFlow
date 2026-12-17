@@ -737,6 +737,46 @@ def update_delivery(user, organisation_id, delivery_id, data):
             if merged["aggregation_batch_id"]
             else None
         )
+        # Phase 4 guardrail: stock already receipted against this
+        # delivery fixes its received quantity/outcome. The delivery
+        # row lock is held here (and receipts lock this row), order-safe.
+        from warehousing.models import HeaderStatus, StockReceipt
+
+        _receipted = StockReceipt.objects.filter(
+            organisation_id=organisation_id,
+            source_delivery=delivery,
+            status=HeaderStatus.POSTED,
+        ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
+        if _receipted > 0:
+            if merged["outcome"] != DeliveryOutcome.RECEIVED:
+                raise ValidationError(
+                    {
+                        "detail": (
+                            "Stock has been receipted against this delivery; "
+                            "its outcome cannot be changed."
+                        )
+                    }
+                )
+            if Decimal(str(merged["quantity"])) < _receipted:
+                raise ValidationError(
+                    {
+                        "quantity": [
+                            "Quantity cannot be reduced below stock already "
+                            "receipted against this delivery."
+                        ]
+                    }
+                )
+            if merged["aggregation_batch_id"] and str(merged["aggregation_batch_id"]) != str(
+                delivery.aggregation_batch_id or ""
+            ):
+                raise ValidationError(
+                    {
+                        "aggregation_batch_id": [
+                            "Delivery cannot become batch-linked once stock has "
+                            "been receipted against it."
+                        ]
+                    }
+                )
         unit, grade, batch, outcome = _validate_delivery(
             organisation_id,
             delivery.requirement_line,
