@@ -224,26 +224,28 @@ export default function CountsPage() {
           {selected.lines.length === 0 ? (
             <p className="text-sm text-inksoft">No count lines recorded yet. System quantities are snapshotted when the count opens.</p>
           ) : (
-            <table className="w-full min-w-[520px] text-left text-sm">
-              <thead>
-                <tr className="border-b border-line text-inksoft">
-                  <th className="py-2 pr-3 font-medium">Commodity</th>
-                  <th className="py-2 pr-3 font-medium">System qty (frozen)</th>
-                  <th className="py-2 pr-3 font-medium">Counted qty</th>
-                  <th className="py-2 font-medium">Variance</th>
-                </tr>
-              </thead>
-              <tbody>
-                {selected.lines.map((line) => (
-                  <tr key={line.id} className="border-b border-line/60">
-                    <td className="py-2 pr-3">{line.commodity_code ?? "—"} ({line.unit_code ?? "—"})</td>
-                    <td className="py-2 pr-3">{line.system_quantity}</td>
-                    <td className="py-2 pr-3">{line.counted_quantity ?? "—"}</td>
-                    <td className="py-2">{line.variance_quantity ?? "—"}</td>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[520px] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-line text-inksoft">
+                    <th className="py-2 pr-3 font-medium">Commodity</th>
+                    <th className="py-2 pr-3 font-medium">System qty (frozen)</th>
+                    <th className="py-2 pr-3 font-medium">Counted qty</th>
+                    <th className="py-2 font-medium">Variance</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {selected.lines.map((line) => (
+                    <tr key={line.id} className="border-b border-line/60">
+                      <td className="py-2 pr-3">{line.commodity_code ?? "—"} ({line.unit_code ?? "—"})</td>
+                      <td className="py-2 pr-3">{line.system_quantity}</td>
+                      <td className="py-2 pr-3">{line.counted_quantity ?? "—"}</td>
+                      <td className="py-2">{line.variance_quantity ?? "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
           {selected.status === "open" ? (
             <form className="mt-6 grid gap-4 sm:grid-cols-3" onSubmit={(e) => void onAddLine(e)}>
