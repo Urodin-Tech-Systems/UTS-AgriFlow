@@ -6,6 +6,19 @@ STRONG_PASSWORD = "AgriFlow-Test-42!"
 
 
 @pytest.fixture(autouse=True)
+def _isolate_email_delivery(settings):
+    # Never let a developer's .env provider credentials trigger real network
+    # delivery from the test suite. Provider-specific behaviour is mocked in
+    # the dedicated unit tests.
+    from django.core import mail
+
+    settings.EMAIL_PROVIDER = "django"
+    settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+    mail.outbox = []
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _clear_cache():
     cache.clear()
     yield

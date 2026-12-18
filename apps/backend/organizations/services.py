@@ -433,7 +433,10 @@ def accept_invitation(user, raw_token):
         raise PermissionDenied("This invitation was sent to a different email address.")
     with tenant_context(invitation.organisation_id, user.pk, user.email):
         org = Organisation.objects.get(pk=invitation.organisation_id)
-        current = Invitation.objects.get(pk=invitation.pk)
+        # The invitation row is a single-use capability. Lock it before
+        # checking status or creating membership so concurrent accept/revoke
+        # requests cannot both consume the same invitation.
+        current = Invitation.objects.select_for_update().get(pk=invitation.pk)
         now = timezone.now()
         if current.status != InvitationStatus.PENDING or current.expires_at <= now:
             raise ValidationError({"detail": "Invalid or expired invitation."})
