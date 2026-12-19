@@ -1,13 +1,14 @@
-# Git and editor state
+﻿# Secrets and local configuration
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Git and local tooling
 .git
 .github
 .vscode
 .idea
-
-# Local secrets and environment files
-.env
-.env.*
-!.env.example
 
 # Python environments and generated files
 **/.venv
@@ -18,8 +19,13 @@
 **/.mypy_cache
 **/.ruff_cache
 .pytest_cache
+.ruff_cache
+.mypy_cache
+**/*.sqlite3
+**/.coverage
 .coverage
 htmlcov
+**/htmlcov
 
 # Frontend dependencies and generated output
 **/node_modules
@@ -28,8 +34,13 @@ htmlcov
 **/dist
 **/coverage
 
-# Local data, logs and temporary reports
+# Logs, temporary reports and local data
 *.log
+**/*.log
 _tmp*
 tmp/
 temp/
+
+# Operating system files
+.DS_Store
+Thumbs.db

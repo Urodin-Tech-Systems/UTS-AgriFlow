@@ -6,17 +6,20 @@ membership (and permission where required) here, then runs inside
 """
 
 import uuid
+from urllib.parse import urlencode
 
 from django.conf import settings
-from django.core.mail import send_mail
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from core.audit import record_audit
 from core.tenancy import tenant_context, user_context
 from core.tokens import hash_token
+from identity.email import enqueue_email
+from identity.email_templates import transactional_message
 from identity.models import normalize_email_address
 from organizations.models import (
+    EmailDomain,
     Invitation,
     InvitationStatus,
     Membership,
@@ -385,18 +388,34 @@ def create_invitation(actor, organisation_id, email, role_id=None):
             "expires_at": invitation.expires_at.isoformat(),
             "status": invitation.status,
         }
-        send_mail(
-            "You are invited to join an AgriFlow organisation",
-            f"Accept your AgriFlow invitation using this token (valid 72 hours):\n\n{raw}\n\n"
-            f"{settings.FRONTEND_BASE_URL}",
-            settings.DEFAULT_FROM_EMAIL,
-            [email],
-            fail_silently=True,
+        invitation_query = urlencode({"token": raw, "email": email})
+        invitation_url = (
+            f"{settings.FRONTEND_BASE_URL.rstrip('/')}/accept-invitation?{invitation_query}"
+        )
+        text, html = transactional_message(
+            heading="You are invited to AgriFlow",
+            intro=f"You have been invited to join {org.name}.",
+            action_url=invitation_url,
+            action_label="Review invitation",
+            expiry="This invitation expires in 72 hours.",
+            footer="If you were not expecting this invitation, you can ignore this message.",
+        )
+        enqueue_email(
+            recipient=email,
+            subject=f"Invitation to join {org.name} on AgriFlow",
+            text_body=f"{text}\n\n{raw}",
+            html_body=html,
+            category="invitation",
+            dedupe_key=f"invitation:{invitation.pk}",
         )
     return result
 
 
 def accept_invitation(user, raw_token):
+    if not user.is_verified:
+        raise PermissionDenied(
+            "Verify your email address before accepting an organisation invitation."
+        )
     token_hash = hash_token(raw_token or "")
     # NOTE: do not select_related("organisation") here - under RLS the
     # organisation row is invisible until tenant context is established
@@ -414,7 +433,10 @@ def accept_invitation(user, raw_token):
         raise PermissionDenied("This invitation was sent to a different email address.")
     with tenant_context(invitation.organisation_id, user.pk, user.email):
         org = Organisation.objects.get(pk=invitation.organisation_id)
-        current = Invitation.objects.get(pk=invitation.pk)
+        # The invitation row is a single-use capability. Lock it before
+        # checking status or creating membership so concurrent accept/revoke
+        # requests cannot both consume the same invitation.
+        current = Invitation.objects.select_for_update().get(pk=invitation.pk)
         now = timezone.now()
         if current.status != InvitationStatus.PENDING or current.expires_at <= now:
             raise ValidationError({"detail": "Invalid or expired invitation."})
@@ -563,3 +585,272 @@ def set_organisation_status(user, organisation_id, new_status):
             target_id=str(org.pk),
         )
     return _org_dict(org)
+
+
+def _normalise_domain(value):
+    import re
+
+    raw = (value or "").strip().rstrip(".").lower()
+    if not raw or "@" in raw or "/" in raw or " " in raw:
+        raise ValidationError({"domain": ["Enter a valid DNS domain name."]})
+    try:
+        domain = raw.encode("idna").decode("ascii")
+    except UnicodeError:
+        raise ValidationError({"domain": ["Enter a valid DNS domain name."]}) from None
+    if (
+        len(domain) > 253
+        or "." not in domain
+        or not re.fullmatch(
+            r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", domain
+        )
+    ):
+        raise ValidationError({"domain": ["Enter a valid fully-qualified domain name."]})
+    return domain
+
+
+def list_email_domains(user, organisation_id):
+    require_permission(user, organisation_id, "org.update")
+    with tenant_context(organisation_id, user.pk, user.email):
+        return [
+            {
+                "id": str(row.pk),
+                "domain": row.domain,
+                "verified": row.verified_at is not None,
+                "verified_at": row.verified_at.isoformat() if row.verified_at else None,
+                "challenge_expires_at": row.challenge_expires_at.isoformat()
+                if row.challenge_expires_at
+                else None,
+            }
+            for row in EmailDomain.objects.filter(organisation_id=organisation_id)
+        ]
+
+
+def verify_domain(user, organisation_id, domain):
+    import secrets
+    from datetime import timedelta
+
+    from django.db import IntegrityError
+
+    require_permission(user, organisation_id, "org.update")
+    domain = _normalise_domain(domain)
+    raw_token = secrets.token_urlsafe(32)
+    with tenant_context(organisation_id, user.pk, user.email):
+        try:
+            row, _created = EmailDomain.objects.get_or_create(
+                organisation_id=organisation_id,
+                domain=domain,
+            )
+        except IntegrityError:
+            raise ValidationError(
+                {"domain": ["This domain is already registered to another organisation."]}
+            ) from None
+        if row.organisation_id != organisation_id:
+            raise ValidationError(
+                {"domain": ["This domain is already registered to another organisation."]}
+            )
+        if row.verified_at:
+            return {
+                "id": str(row.pk),
+                "domain": row.domain,
+                "verified": True,
+                "verified_at": row.verified_at.isoformat(),
+            }
+        row.challenge_token_hash = hash_token(raw_token)
+        row.challenge_expires_at = timezone.now() + timedelta(hours=48)
+        row.save(
+            update_fields=[
+                "challenge_token_hash",
+                "challenge_expires_at",
+                "updated_at",
+            ]
+        )
+        record_audit(
+            "organisation.email_domain_verification_started",
+            actor=user,
+            organisation_id=organisation_id,
+            target_type="email_domain",
+            target_id=str(row.pk),
+            metadata={"domain": domain, "method": "dns_txt"},
+        )
+        return {
+            "id": str(row.pk),
+            "domain": domain,
+            "verified": row.verified_at is not None,
+            "record_type": "TXT",
+            "record_name": f"_agriflow-verification.{domain}",
+            "record_value": f"agriflow-verification={raw_token}",
+            "expires_at": row.challenge_expires_at.isoformat(),
+        }
+
+
+def complete_domain_verification(user, organisation_id, domain_id):
+    import dns.resolver
+    from dns.exception import DNSException
+
+    require_permission(user, organisation_id, "org.update")
+    with tenant_context(organisation_id, user.pk, user.email):
+        row = (
+            EmailDomain.objects.select_for_update()
+            .filter(organisation_id=organisation_id, pk=domain_id)
+            .first()
+        )
+        if row is None:
+            raise ValidationError({"detail": "Email domain not found."})
+        if row.verified_at:
+            return {"id": str(row.pk), "domain": row.domain, "verified": True}
+        if (
+            not row.challenge_token_hash
+            or not row.challenge_expires_at
+            or row.challenge_expires_at <= timezone.now()
+        ):
+            raise ValidationError(
+                {"detail": "The DNS verification challenge has expired. Generate a new challenge."}
+            )
+        record_name = f"_agriflow-verification.{row.domain}"
+        try:
+            answers = dns.resolver.resolve(record_name, "TXT", lifetime=5)
+            values = {
+                b"".join(
+                    part if isinstance(part, bytes) else str(part).encode("utf-8")
+                    for part in answer.strings
+                ).decode("utf-8")
+                for answer in answers
+            }
+        except DNSException:
+            raise ValidationError(
+                {"detail": "The DNS TXT record could not be found. Check the record and try again."}
+            ) from None
+        except (OSError, TimeoutError):
+            raise ValidationError(
+                {"detail": "DNS verification is temporarily unavailable. Try again."}
+            ) from None
+        expected_prefix = "agriflow-verification="
+        matched = any(
+            value.startswith(expected_prefix)
+            and hash_token(value[len(expected_prefix) :]) == row.challenge_token_hash
+            for value in values
+        )
+        if not matched:
+            raise ValidationError(
+                {"detail": "The DNS TXT record does not match this verification challenge."}
+            )
+        row.verified_at = timezone.now()
+        row.challenge_token_hash = ""
+        row.challenge_expires_at = None
+        row.verification_method = "dns_txt"
+        row.verified_by = user
+        row.save(
+            update_fields=[
+                "verified_at",
+                "challenge_token_hash",
+                "challenge_expires_at",
+                "verification_method",
+                "verified_by",
+                "updated_at",
+            ]
+        )
+        record_audit(
+            "organisation.email_domain_verified",
+            actor=user,
+            organisation_id=organisation_id,
+            target_type="email_domain",
+            target_id=str(row.pk),
+            metadata={"domain": row.domain, "method": "dns_txt"},
+        )
+        return {
+            "id": str(row.pk),
+            "domain": row.domain,
+            "verified": True,
+            "verified_at": row.verified_at.isoformat(),
+        }
+
+
+def validate_invitation_for_email(email, raw_token):
+    email = normalize_email_address(email)
+    if not raw_token:
+        return None
+    with user_context(None, email):
+        invitation = (
+            Invitation.objects.filter(
+                token_hash=hash_token(raw_token), email=email, status=InvitationStatus.PENDING
+            )
+            .only("id", "expires_at", "email")
+            .first()
+        )
+    if invitation is None or invitation.expires_at <= timezone.now():
+        raise ValidationError({"invitation_token": ["This invitation is invalid or has expired."]})
+    return invitation
+
+
+def inspect_invitation(email, raw_token):
+    email = normalize_email_address(email)
+    with user_context(None, email):
+        invitation = (
+            Invitation.objects.filter(
+                token_hash=hash_token(raw_token or ""), email=email, status=InvitationStatus.PENDING
+            )
+            .only("id", "organisation_id", "email", "status", "expires_at")
+            .first()
+        )
+    if invitation is None or invitation.expires_at <= timezone.now():
+        raise ValidationError({"detail": "This invitation is invalid or has expired."})
+    with tenant_context(invitation.organisation_id, None, email):
+        organisation = Organisation.objects.get(pk=invitation.organisation_id)
+        return {
+            "email": invitation.email,
+            "organisation": _org_dict(organisation),
+            "expires_at": invitation.expires_at.isoformat(),
+        }
+
+
+def list_invitations(user, organisation_id):
+    require_permission(user, organisation_id, "member.invite")
+    now = timezone.now()
+    with tenant_context(organisation_id, user.pk, user.email):
+        rows = list(
+            Invitation.objects.filter(organisation_id=organisation_id).select_related(
+                "role", "invited_by"
+            )
+        )
+        result = []
+        for row in rows:
+            if row.status == InvitationStatus.PENDING and row.expires_at <= now:
+                row.status = InvitationStatus.EXPIRED
+                row.save(update_fields=["status", "updated_at"])
+            result.append(
+                {
+                    "id": str(row.pk),
+                    "email": row.email,
+                    "status": row.status,
+                    "role_id": str(row.role_id) if row.role_id else None,
+                    "invited_by": str(row.invited_by_id) if row.invited_by_id else None,
+                    "expires_at": row.expires_at.isoformat(),
+                    "created_at": row.created_at.isoformat(),
+                }
+            )
+        return result
+
+
+def revoke_invitation(user, organisation_id, invitation_id):
+    require_permission(user, organisation_id, "member.invite")
+    with tenant_context(organisation_id, user.pk, user.email):
+        row = (
+            Invitation.objects.select_for_update()
+            .filter(organisation_id=organisation_id, pk=invitation_id)
+            .first()
+        )
+        if row is None:
+            raise ValidationError({"detail": "Invitation not found."})
+        if row.status != InvitationStatus.PENDING:
+            raise ValidationError({"detail": "Only pending invitations can be revoked."})
+        row.status = InvitationStatus.REVOKED
+        row.save(update_fields=["status", "updated_at"])
+        record_audit(
+            "member.invitation_revoked",
+            actor=user,
+            organisation_id=organisation_id,
+            target_type="invitation",
+            target_id=str(row.pk),
+            metadata={"email": row.email},
+        )
+        return {"id": str(row.pk), "status": row.status}

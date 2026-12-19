@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { ApiError } from "@/lib/api";
 import type { Membership, Organisation, Role } from "@/lib/types";
+import { OrganisationIdentitySettings } from "@/components/organisations/OrganisationIdentitySettings";
 
 type Section<T> = { status: "loading" } | { status: "ok"; data: T } | { status: "error"; message: string };
 
@@ -127,6 +128,8 @@ export default function OrganisationDetailPage() {
           )) : null}
         </div>
       </Card>
+
+      <OrganisationIdentitySettings organisationId={id} />
     </div>
   );
 }

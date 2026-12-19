@@ -176,6 +176,22 @@ Local verification: PostgreSQL pytest as `agriflow_app` with `RUN_RLS_TESTS=1`: 
 | Dependency security | Passed | `npm audit`: **0 vulnerabilities** after Vitest 5.1.2 and PostCSS override |
 | Frontend scope | Inherited from Phase 4 | Warehouses, inventory, receipts and operations routes already exist in `origin/main`; no new Phase 6 UI pages claimed |
 | Documentation | Updated | This status and `IMPLEMENTATION_LOG.md` record the actual work and evidence |
-| GitHub delivery | Pending | Local changes still require final review, commit, push and draft PR; no merge performed |
+| GitHub delivery | Merged | Phase 6 PR #10 and warehouse-officer correction PR #11 merged to main; latest merge fc7db9e |
 
-Phase 6 backend implementation and verification are complete locally. The change set is not yet delivered to GitHub. No live email was sent, no `.env` secrets were read or committed, and no database was reset.
+Phase 6 and the warehouse-officer correction are merged to main. No live email was sent, no environment secrets were read or committed, and no database was reset.
+
+## Phase 5 integration closeout (2026-12-19)
+
+| Area | Status | Evidence |
+|---|---|---|
+| Rebase onto current main | Complete locally | Phase 5 branch rebased onto fc7db9e (Phase 6 plus warehouse-role correction); Phase 5 implementation retained |
+| Organisation migration graph | Corrected | Added no-op 0007_merge_phase5_phase6 depending on 0006_emaildomain_rls and 0006_restore_warehouse_officer_operations; resolves the two independent Phase 5/6 migration leaves |
+| Backend | Passed | PostgreSQL RUN_RLS_TESTS=1: **110 passed in 218.42s** as agriflow_app |
+| Backend quality | Passed | Django check, makemigrations --check --dry-run, migration plan and Ruff |
+| Frontend | Passed | ESLint, TypeScript, Vitest **34/34**, Next.js production build |
+| Dependency security | Passed | Full and production npm audit: **0 vulnerabilities** |
+| Compose | Passed | docker compose config --quiet |
+| External release gates | Deferred | Live email remains explicitly deferred; DNS TXT requires a controlled domain; authenticated browser walkthrough remains outstanding |
+| GitHub delivery | Pending | Rebased branch requires push and fresh CI; PR #9 remains draft and unmerged |
+
+Phase 5 is the next closeout item before planning a new feature phase. Do not claim live email, DNS ownership verification or authenticated browser E2E until those checks are actually completed.

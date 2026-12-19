@@ -23,6 +23,7 @@ class RegisterSerializer(serializers.Serializer):
     email = EmailField()
     password = serializers.CharField(write_only=True, trim_whitespace=False)
     full_name = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+    invitation_token = serializers.CharField(write_only=True, required=False, allow_blank=False)
 
     def validate_password(self, value):
         return _validate_password_strength(value)

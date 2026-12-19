@@ -161,3 +161,37 @@ class Invitation(models.Model):
         return invitation, raw
 
     SYSTEM_ROLE_KEYS = tuple(SYSTEM_ROLES)
+
+
+class EmailDomain(models.Model):
+    """An organisation domain whose ownership is proven by a DNS TXT record."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    organisation = models.ForeignKey(
+        Organisation, on_delete=models.CASCADE, related_name="email_domains"
+    )
+    domain = models.CharField(max_length=253, unique=True)
+    challenge_token_hash = models.CharField(max_length=64, blank=True)
+    challenge_expires_at = models.DateTimeField(null=True, blank=True)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    verification_method = models.CharField(max_length=30, default="dns_txt")
+    verified_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="verified_email_domains",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["domain"]
+        indexes = [models.Index(fields=["organisation", "verified_at"])]
+
+    def save(self, *args, **kwargs):
+        self.domain = (self.domain or "").strip().lower().rstrip(".")
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.domain
