@@ -167,10 +167,10 @@ Local verification: PostgreSQL pytest as `agriflow_app` with `RUN_RLS_TESTS=1`: 
 | Area | Status | Evidence |
 |---|---|---|
 | Branch isolation | Complete locally | `feat/phase6-warehousing-inventory` based on `origin/main` `64a0141`; Phase 5 branch and PR #9 untouched |
-| Warehouse-officer RBAC | Corrected | Officers have catalogue.view, aggregation.view, inventory.view, inventory.manage and warehouse.view; managers retain inventory.adjust and warehouse.manage. Migration 0006 restores the operational permissions removed by 0005. |
+| Warehouse-officer RBAC | Corrected | Officers have catalogue.view, aggregation.view, inventory.view, inventory.manage and warehouse.view. They can receive, issue and transfer stock, and create/record stock counts. Managers retain inventory.adjust (count completion/variance posting and adjustments) and warehouse.manage. Migration 0006 restores the operational permissions removed by 0005. |
 | Migrations | Applied | 0005 records the initial restriction; 0006_restore_warehouse_officer_operations restores officer stock operations; no migration drift. |
-| Phase 6 tests | Passed | Five PostgreSQL tests cover operational officer RBAC, permitted stock issue, denied adjustments, movement/lot immutability and ledger-derived balances |
-| Full backend suite | Passed | PostgreSQL `RUN_RLS_TESTS=1`: **99 passed in 238.39s** as `agriflow_app` |
+| Phase 6 tests | Passed | Five PostgreSQL tests cover operational officer RBAC, permitted receipt/issue/count capture, denied count completion and adjustments, movement/lot immutability and ledger-derived balances |
+| Full backend suite | Passed | PostgreSQL `RUN_RLS_TESTS=1`: **99 passed in 229.96s** as `agriflow_app` |
 | Backend quality checks | Passed | Django check, Ruff, migration drift check, Docker Compose config |
 | Frontend | Passed | ESLint, TypeScript, Vitest **34/34**, production Next.js build |
 | Dependency security | Passed | `npm audit`: **0 vulnerabilities** after Vitest 5.1.2 and PostCSS override |
