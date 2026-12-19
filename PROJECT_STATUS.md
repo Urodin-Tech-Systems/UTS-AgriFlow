@@ -1,4 +1,4 @@
-﻿# UTS AgriFlow — Project Status
+# UTS AgriFlow — Project Status
 
 **Last updated:** 2026-12-16
 **Authoritative architecture:** AGF-ARCH-001 v1.1
@@ -160,3 +160,22 @@ Local verification: PostgreSQL pytest as `agriflow_app` (RUN_RLS_TESTS=1) 83 pas
 | PR #7 | Open, unmerged | Remediation commits ready on branch; push and CI pending at time of recording; `main` untouched |
 
 Local verification: PostgreSQL pytest as `agriflow_app` with `RUN_RLS_TESTS=1`: **94 passed in 222.25s** (16 Phase 4 integration, 5 RLS, 13 concurrency executed); SQLite **57 passed/37 skipped** in 93.41s; Ruff, Django check and `makemigrations --check` pass; owner migrations `0003`/`0004` OK; OpenAPI validate exit 0 (0 errors, 13 pre-existing warnings); `docker compose config -q` pass. Frontend untouched by this remediation. See `docs/development/PHASE4-IMPLEMENTATION-REPORT.md` §7 and ADR-0014.
+
+
+## Phase 6 warehousing verification (2026-12-18)
+
+| Area | Status | Evidence |
+|---|---|---|
+| Branch isolation | Complete locally | `feat/phase6-warehousing-inventory` based on `origin/main` `64a0141`; Phase 5 branch and PR #9 untouched |
+| Warehouse-officer RBAC | Corrected | Officers have catalogue.view, aggregation.view, inventory.view, inventory.manage and warehouse.view; managers retain inventory.adjust and warehouse.manage. Migration 0006 restores the operational permissions removed by 0005. |
+| Migrations | Applied | 0005 records the initial restriction; 0006_restore_warehouse_officer_operations restores officer stock operations; no migration drift. |
+| Phase 6 tests | Passed | Five PostgreSQL tests cover operational officer RBAC, permitted stock issue, denied adjustments, movement/lot immutability and ledger-derived balances |
+| Full backend suite | Passed | PostgreSQL `RUN_RLS_TESTS=1`: **99 passed in 238.39s** as `agriflow_app` |
+| Backend quality checks | Passed | Django check, Ruff, migration drift check, Docker Compose config |
+| Frontend | Passed | ESLint, TypeScript, Vitest **34/34**, production Next.js build |
+| Dependency security | Passed | `npm audit`: **0 vulnerabilities** after Vitest 5.1.2 and PostCSS override |
+| Frontend scope | Inherited from Phase 4 | Warehouses, inventory, receipts and operations routes already exist in `origin/main`; no new Phase 6 UI pages claimed |
+| Documentation | Updated | This status and `IMPLEMENTATION_LOG.md` record the actual work and evidence |
+| GitHub delivery | Pending | Local changes still require final review, commit, push and draft PR; no merge performed |
+
+Phase 6 backend implementation and verification are complete locally. The change set is not yet delivered to GitHub. No live email was sent, no `.env` secrets were read or committed, and no database was reset.

@@ -79,7 +79,6 @@ SYSTEM_ROLES = {
     "warehouse_officer": (
         "Warehouse Officer",
         [
-            "member.list",
             "catalogue.view",
             "aggregation.view",
             "inventory.view",

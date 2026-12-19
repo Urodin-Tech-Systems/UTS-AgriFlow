@@ -678,7 +678,7 @@ def test_permissions_and_audit(ctx, make_user):
             },
         )
     officer = _add_member(ctx, make_user, "officer4@example.test", "warehouse_officer")
-    # warehouse_officer has inventory.manage but not inventory.adjust.
+    # Warehouse officers handle routine stock movements; managers retain adjustment authority.
     issue = wh.create_issue(
         officer,
         ctx["org_id"],
