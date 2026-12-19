@@ -191,10 +191,10 @@ def test_warehouse_officer_can_handle_stock_but_not_adjust(seeded, make_user):
         count["id"],
         {"lot_id": receipt["lot_id"], "counted_quantity": "20"},
     )
+    # Officers may perform counts, but a supervisor must approve completion
+    # because completion posts any count variances into the stock ledger.
     with pytest.raises(PermissionDenied, match="permission"):
         wh.complete_count(officer, seeded["org_a"], count["id"], {})
-    completed = wh.complete_count(seeded["user_a"], seeded["org_a"], count["id"], {})
-    assert completed["status"] == "completed"
 
     with pytest.raises(PermissionDenied, match="permission"):
         wh.create_adjustment(
@@ -209,6 +209,9 @@ def test_warehouse_officer_can_handle_stock_but_not_adjust(seeded, make_user):
                 "operation_date": DATE,
             },
         )
+
+    completed = wh.complete_count(seeded["user_a"], seeded["org_a"], count["id"], {})
+    assert completed["status"] == "completed"
 
 
 def test_movement_append_only_no_update(seeded):
