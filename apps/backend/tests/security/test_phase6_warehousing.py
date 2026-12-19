@@ -116,7 +116,13 @@ def _add_warehouse_officer(seeded, make_user):
 
 def test_warehouse_officer_rbac(seeded):
     _require_postgres()
-    expected = {"catalogue.view", "aggregation.view"}
+    expected = {
+        "catalogue.view",
+        "aggregation.view",
+        "inventory.view",
+        "inventory.manage",
+        "warehouse.view",
+    }
     display_name, permissions = SYSTEM_ROLES["warehouse_officer"]
     assert display_name == "Warehouse Officer"
     assert set(permissions) == expected
@@ -127,19 +133,80 @@ def test_warehouse_officer_rbac(seeded):
     assert actual == expected
 
 
-def test_warehouse_officer_no_receipt_creation(seeded, make_user):
+def test_warehouse_officer_can_handle_stock_but_not_adjust(seeded, make_user):
     _require_postgres()
     officer = _add_warehouse_officer(seeded, make_user)
+
+    with tenant_context(seeded["org_a"], seeded["user_a"].pk, seeded["user_a"].email):
+        batch = AggregationBatch.objects.get(reference="AGG-P6-SECURITY")
+        producer = Producer.objects.get(display_name="Phase 6 Test Producer")
+        collection = CollectionRecord.objects.create(
+            organisation_id=seeded["org_a"],
+            batch=batch,
+            producer=producer,
+            commodity=Commodity.objects.get(code="MAIZE"),
+            quantity=Decimal("20"),
+            unit=MeasurementUnit.objects.get(code="kg"),
+            collection_date=DATE,
+            outcome=CollectionOutcome.ACCEPTED,
+        )
+
+    receipt = wh.create_receipt(
+        officer,
+        seeded["org_a"],
+        {
+            "source_collection_id": collection.pk,
+            "location_id": seeded["location_id"],
+            "quantity": "20",
+            "receipt_date": DATE,
+        },
+    )
+    assert receipt["status"] == "posted"
+
+    issue = wh.create_issue(
+        officer,
+        seeded["org_a"],
+        {
+            "lot_id": seeded["lot_id"],
+            "location_id": seeded["location_id"],
+            "quantity": "10",
+            "operation_date": DATE,
+        },
+    )
+    assert issue["status"] == "posted"
+
+    count = wh.create_count(
+        officer, seeded["org_a"], {"location_id": seeded["location_id"]}
+    )
+    assert count["status"] == "open"
+    wh.add_count_line(
+        officer,
+        seeded["org_a"],
+        count["id"],
+        {"lot_id": seeded["lot_id"], "counted_quantity": "110"},
+    )
+    wh.add_count_line(
+        officer,
+        seeded["org_a"],
+        count["id"],
+        {"lot_id": receipt["lot_id"], "counted_quantity": "20"},
+    )
     with pytest.raises(PermissionDenied, match="permission"):
-        wh.create_receipt(
+        wh.complete_count(officer, seeded["org_a"], count["id"], {})
+    completed = wh.complete_count(seeded["user_a"], seeded["org_a"], count["id"], {})
+    assert completed["status"] == "completed"
+
+    with pytest.raises(PermissionDenied, match="permission"):
+        wh.create_adjustment(
             officer,
             seeded["org_a"],
             {
-                "source_collection_id": None,
-                "source_delivery_id": None,
+                "lot_id": seeded["lot_id"],
                 "location_id": seeded["location_id"],
-                "quantity": "10",
-                "receipt_date": DATE,
+                "quantity": "1",
+                "direction": "out",
+                "reason_code": "damage",
+                "operation_date": DATE,
             },
         )
 

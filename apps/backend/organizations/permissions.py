@@ -81,6 +81,9 @@ SYSTEM_ROLES = {
         [
             "catalogue.view",
             "aggregation.view",
+            "inventory.view",
+            "inventory.manage",
+            "warehouse.view",
         ],
     ),
     "finance_officer": ("Finance Officer", ["audit.view"]),

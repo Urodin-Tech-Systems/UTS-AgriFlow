@@ -678,18 +678,18 @@ def test_permissions_and_audit(ctx, make_user):
             },
         )
     officer = _add_member(ctx, make_user, "officer4@example.test", "warehouse_officer")
-    # warehouse_officer is intentionally read-limited and cannot post stock operations.
-    with pytest.raises(PermissionDenied):
-        wh.create_issue(
-            officer,
-            ctx["org_id"],
-            {
-                "lot_id": receipt["lot_id"],
-                "location_id": ctx["loc_a"],
-                "quantity": "2",
-                "operation_date": DATE,
-            },
-        )
+    # Warehouse officers handle routine stock movements; managers retain adjustment authority.
+    issue = wh.create_issue(
+        officer,
+        ctx["org_id"],
+        {
+            "lot_id": receipt["lot_id"],
+            "location_id": ctx["loc_a"],
+            "quantity": "2",
+            "operation_date": DATE,
+        },
+    )
+    assert issue["status"] == "posted"
     with pytest.raises(PermissionDenied):
         wh.create_adjustment(
             officer,
@@ -710,7 +710,7 @@ def test_permissions_and_audit(ctx, make_user):
             )
         )
     assert "inventory.receipt_created" in actions
-    assert "inventory.issue_created" not in actions
+    assert "inventory.issue_created" in actions
 
 
 def test_api_contract_smoke(api_client, make_user):
