@@ -2,8 +2,8 @@
 
 **Date:** 2026-12-17
 **Branch:** `feat/phase5-identity-communication`
-**Base:** `origin/main` at `64a0141`
-**State:** Draft PR #9 open; GitHub CI in progress; not merged.
+**Base:** rebased onto origin/main at fc7db9e on 2026-12-19
+**State:** Draft PR #9 open; rebased locally after Phase 6 merge; fresh CI pending; not merged.
 
 ## Scope delivered in this implementation pass
 
@@ -99,3 +99,27 @@ The Docker CLI is installed, but the Docker Desktop Linux engine was not running
 ## Release state
 
 Committed as d5c2e5e, with documentation follow-ups 036d6e5 and 063cdcc, pushed to origin, and opened as draft PR #9 targeting main. GitHub CI is running. The recovery stash remains preserved; PR #8 and the Phase 4 merge history have not been modified. PR #9 has not been merged.
+
+
+## Rebase and integration verification (2026-12-19)
+
+After Phase 6 PR #10 and the warehouse-officer correction PR #11 merged, Phase 5 was rebased onto origin/main at fc7db9e. The rebase exposed parallel organizations migration leaves from Phase 5 and Phase 6. Added organizations.0007_merge_phase5_phase6, a no-op merge migration depending on both 0006_emaildomain_rls and 0006_restore_warehouse_officer_operations. This retains both histories and resolves Django's migration graph conflict.
+
+Verification on the rebased worktree:
+- PostgreSQL full suite as agriflow_app with RUN_RLS_TESTS=1: **110 passed in 218.42s**.
+- Django system check: passed.
+- makemigrations --check --dry-run: no changes detected.
+- Migration plan: only the new merge migration remains pending on the existing local database.
+- Ruff: passed.
+- Frontend ESLint and TypeScript: passed.
+- Vitest: **34 tests passed**.
+- Next.js production build: passed (22 routes generated).
+- Full and production npm audit: **0 vulnerabilities**.
+- Docker Compose config: passed.
+- OpenAPI spectacular validation: 0 errors and 13 existing naming warnings.
+
+Still deferred / not claimed:
+- Live email delivery remains deferred by the user; no live email was sent.
+- DNS TXT ownership verification requires a controlled domain.
+- Authenticated browser walkthrough for registration, email verification, invitation acceptance/revocation and domain management remains outstanding.
+- The rebased branch still requires push and fresh GitHub Actions CI. PR #9 remains draft and unmerged.

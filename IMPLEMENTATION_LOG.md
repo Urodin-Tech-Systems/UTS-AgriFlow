@@ -223,3 +223,14 @@ This log records completed work and evidence. Do not record planned work as comp
 - Frontend warehousing pages/routes are inherited from the already-merged Phase 4 baseline (`/app/warehouses`, `/app/inventory`, `/app/inventory/receipts`, `/app/inventory/operations`). No additional Phase 6 UI page implementation is claimed in this change set.
 - `.dockerignore` excludes local environment files, Git metadata, dependencies, caches and generated outputs from Docker build context. No `.env` contents were read or committed; no live email was sent; no database was reset.
 - Git delivery is pending final review/commit/push and draft PR creation. No merge was performed.
+
+## 2026-12-19 - Phase 5 rebase and migration-graph integration
+
+- Rebased feat/phase5-identity-communication onto current origin/main after Phase 6 PR #10 and warehouse-role correction PR #11 merged (fc7db9e).
+- The integration exposed two independent organizations migration branches: Phase 5 0005_emaildomain -> 0006_emaildomain_rls, and Phase 6 0005_restrict_warehouse_officer -> 0006_restore_warehouse_officer_operations.
+- Added no-op merge migration 0007_merge_phase5_phase6 depending on both leaves. This preserves both migration histories and lets Django apply both branches without altering either migration's operations.
+- Verified Django check, makemigrations --check --dry-run, migration plan and Ruff. Full PostgreSQL suite as agriflow_app with RUN_RLS_TESTS=1: **110 passed in 218.42s**.
+- Frontend ESLint, TypeScript, Vitest **34 passed**, and Next.js production build passed. Full and production npm audit both report **0 vulnerabilities**. Docker Compose config passed.
+- OpenAPI spectacular validation: 0 errors and 13 existing naming warnings.
+- Live email remains deferred by the user. DNS TXT verification still requires a controlled domain; authenticated browser walkthrough remains outstanding. No live delivery, DNS verification or browser E2E is claimed.
+- Phase 6 PR #10 and the warehouse-officer correction PR #11 are merged. Phase 5 PR #9 remains draft pending rebase push, fresh CI and the external release gates.
